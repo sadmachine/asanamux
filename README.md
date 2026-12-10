@@ -20,10 +20,10 @@ those contracts works.
 
 ## Install
 
-From the repository root:
+asanamux is its own Go module, so install it from its directory:
 
 ```sh
-go install ./packages/asanamux/cmd/asanamux
+cd packages/asanamux && go install ./cmd/asanamux
 ```
 
 Copy [examples/config.toml](examples/config.toml) to
