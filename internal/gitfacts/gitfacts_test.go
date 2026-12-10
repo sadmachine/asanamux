@@ -3,41 +3,19 @@ package gitfacts
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gittest"
 )
 
-func git(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@x", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@x")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
-	}
-}
+var (
+	git    = gittest.Git
+	commit = gittest.Commit
+)
 
-// cloneAt creates a bare origin with one commit on main and clones it at dir.
-func cloneAt(t *testing.T, dir string) {
-	t.Helper()
-	origin := filepath.Join(t.TempDir(), "origin.git")
-	git(t, ".", "init", "-q", "--bare", "-b", "main", origin)
-	git(t, ".", "clone", "-q", origin, dir)
-	commit(t, dir, "base")
-	git(t, dir, "push", "-q", "origin", "main")
-	git(t, dir, "remote", "set-head", "origin", "main")
-}
-
-func commit(t *testing.T, dir, msg string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, msg+".txt"), []byte(msg), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	git(t, dir, "add", ".")
-	git(t, dir, "commit", "-q", "-m", msg)
-}
+func cloneAt(t *testing.T, dir string) { gittest.CloneAt(t, dir) }
 
 func facts() Git { return Git{Run: cmdrun.Exec{}} }
 
