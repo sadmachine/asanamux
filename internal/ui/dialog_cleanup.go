@@ -1,0 +1,181 @@
+package ui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cleanup"
+)
+
+type cleanupFoundMsg struct {
+	cands  []cleanup.Candidate
+	manual bool
+	err    error
+}
+
+type cleanupDoneMsg struct {
+	removed int
+	err     error
+}
+
+type archivedMsg struct {
+	id, reason string
+	removed    bool
+	err        error
+}
+
+func (m *Model) cleaner() cleanup.Cleaner {
+	return cleanup.Cleaner{Cfg: m.deps.Cfg, Git: m.deps.Git, Run: m.deps.Run, Store: m.deps.Store, Tmux: m.deps.Tmux}
+}
+
+// findCleanup looks for removable worktrees in the background.
+func (m *Model) findCleanup(manual bool) tea.Cmd {
+	m.lastCleanup = m.deps.Now()
+	if manual {
+		m.status = "checking worktrees…"
+	}
+	c, tickets, merged := m.cleaner(), m.st.Tickets, m.prs
+	return func() tea.Msg {
+		cands, err := c.Candidates(context.Background(), tickets, merged)
+		return cleanupFoundMsg{cands, manual, err}
+	}
+}
+
+func (m *Model) cleanupFound(msg cleanupFoundMsg) {
+	m.fail(msg.err)
+	switch {
+	case len(msg.cands) == 0:
+		if msg.manual && msg.err == nil {
+			m.status = "no merged worktrees to remove"
+		}
+	case m.dialog == nil:
+		d := &cleanupDialog{cands: msg.cands, checked: make([]bool, len(msg.cands))}
+		for i := range d.checked {
+			d.checked[i] = true
+		}
+		m.openDialog(d)
+	}
+}
+
+// archive archives a ticket in the background; its worktree goes too when
+// clean and merged.
+func (m *Model) archive(id string) tea.Cmd {
+	m.status = "archiving " + id + "…"
+	c, merged := m.cleaner(), m.prs
+	return func() tea.Msg {
+		removed, why, err := c.Archive(context.Background(), id, merged)
+		return archivedMsg{id: id, reason: why, removed: removed, err: err}
+	}
+}
+
+func (m *Model) archived(msg archivedMsg) tea.Cmd {
+	if m.fail(msg.err) {
+		return m.refresh()
+	}
+	m.dropPanes(msg.id)
+	switch {
+	case msg.removed:
+		m.status = "archived " + msg.id + " and removed its worktree"
+	case msg.reason != "" && msg.reason != "no worktree":
+		m.status = "archived " + msg.id + "; kept worktree: " + msg.reason
+	default:
+		m.status = "archived " + msg.id
+	}
+	if t := m.ticket(msg.id); t != nil {
+		t.Archived = true
+	}
+	m.rebuild()
+	return m.refresh()
+}
+
+// dropPanes closes the summary and Hunk panes the sidebar opened for a
+// ticket, except the one on screen.
+func (m *Model) dropPanes(id string) {
+	for _, p := range []string{m.summary[id], m.hunk[id].pane} {
+		if p != "" && p != m.shown {
+			_ = m.deps.Tmux.Kill(context.Background(), p)
+		}
+	}
+	delete(m.summary, id)
+	delete(m.hunk, id)
+}
+
+// cleanupDialog lists removable worktrees, all selected.
+type cleanupDialog struct {
+	cands   []cleanup.Candidate
+	checked []bool
+	cursor  int
+}
+
+func (d *cleanupDialog) selected() []cleanup.Candidate {
+	var out []cleanup.Candidate
+	for i, c := range d.cands {
+		if d.checked[i] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (d *cleanupDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		m.closeDialog()
+	case "up", "k":
+		d.cursor = max(0, d.cursor-1)
+	case "down", "j":
+		d.cursor = min(len(d.cands)-1, d.cursor+1)
+	case "space":
+		d.checked[d.cursor] = !d.checked[d.cursor]
+	case "a":
+		all := len(d.selected()) < len(d.cands)
+		for i := range d.checked {
+			d.checked[i] = all
+		}
+	case "enter":
+		m.closeDialog()
+		picked, c := d.selected(), m.cleaner()
+		if len(picked) == 0 {
+			return nil
+		}
+		for _, p := range picked {
+			m.dropPanes(p.TicketID)
+		}
+		m.status = "removing worktrees…"
+		return func() tea.Msg {
+			var errs []error
+			n := 0
+			for _, p := range picked {
+				if err := c.Remove(context.Background(), p); err != nil {
+					errs = append(errs, err)
+				} else {
+					n++
+				}
+			}
+			return cleanupDoneMsg{removed: n, err: errors.Join(errs...)}
+		}
+	}
+	return nil
+}
+
+func (d *cleanupDialog) render(width int) string {
+	var b strings.Builder
+	b.WriteString(accent.Render("Remove merged worktrees") + "\n")
+	b.WriteString(muted.Render("Clean, and merged in every repo") + "\n\n")
+	for i, c := range d.cands {
+		line := fmt.Sprintf("%s %s %s  %s", checkbox(d.checked[i]), c.TicketID, truncate(c.Title, 24), muted.Render(truncate(c.Worktree, max(10, width-40))))
+		if i == d.cursor {
+			line = accent.Render("▶ ") + line
+		} else {
+			line = "  " + line
+		}
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("\n" + muted.Render("Branches are kept.") + "\n\n")
+	b.WriteString(muted.Render("space toggle  a all/none  enter remove  esc later"))
+	return b.String()
+}

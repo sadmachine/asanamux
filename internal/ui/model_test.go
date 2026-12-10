@@ -206,7 +206,7 @@ func TestArchive(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
 	selectRow(t, m, TicketRow, "42")
-	press(m, "A")
+	pressRun(m, "A")
 	s, _ := m.deps.Store.Load()
 	if !s.Ticket("42").Archived {
 		t.Fatal("not archived")
@@ -225,7 +225,7 @@ func TestKeysFromConfig(t *testing.T) {
 	if s, _ := m.deps.Store.Load(); s.Ticket("42").Archived {
 		t.Fatal("old key still archives")
 	}
-	press(m, "z")
+	pressRun(m, "z")
 	if s, _ := m.deps.Store.Load(); !s.Ticket("42").Archived {
 		t.Fatal("configured key ignored")
 	}
@@ -257,5 +257,13 @@ type tmuxPaneInfo = tmux.PaneInfo
 func typeText(m *Model, s string) {
 	for _, r := range s {
 		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+	}
+}
+
+// pressRun presses a key and runs the command it returns, once.
+func pressRun(m *Model, key string) {
+	_, cmd := m.Update(tea.KeyPressMsg{Code: rune(key[0]), Text: key})
+	if cmd != nil {
+		m.Update(cmd())
 	}
 }

@@ -60,6 +60,8 @@ type Model struct {
 	width    int
 	height   int
 	dialog   dialog
+	// lastCleanup is when the last cleanup check started.
+	lastCleanup time.Time
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -75,7 +77,7 @@ func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Model{deps: d, views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
+	return &Model{deps: d, lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40}
 }
 
@@ -184,7 +186,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stepStartedMsg:
 		return m, m.stepStarted(msg)
 	case tickMsg:
+		if m.deps.Now().Sub(m.lastCleanup) >= m.deps.Cfg.Cleanup.Interval.Duration && m.dialog == nil {
+			return m, tea.Batch(m.refresh(), m.findCleanup(false))
+		}
 		return m, m.refresh()
+	case cleanupFoundMsg:
+		m.cleanupFound(msg)
+	case cleanupDoneMsg:
+		if !m.fail(msg.err) {
+			m.status = fmt.Sprintf("removed %d worktrees; branches kept", msg.removed)
+		}
+		return m, m.refresh()
+	case archivedMsg:
+		return m, m.archived(msg)
 	case chatStartedMsg:
 		return m, m.chatStarted(msg)
 	case tea.KeyPressMsg:
@@ -249,8 +263,10 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "archive":
 		if r, ok := m.selected(); ok {
-			m.archive(r.TicketID)
+			return m.archive(r.TicketID)
 		}
+	case "cleanup":
+		return m.findCleanup(true)
 	case "quit":
 		m.fail(m.deps.Tmux.Detach(context.Background()))
 	}
@@ -364,23 +380,6 @@ func (m *Model) display(pane string) {
 		return
 	}
 	m.shown = pane
-}
-
-func (m *Model) archive(id string) {
-	_, err := m.deps.Store.Update(func(s *state.State) error {
-		if t := s.Ticket(id); t != nil {
-			t.Archived = true
-		}
-		return nil
-	})
-	if m.fail(err) {
-		return
-	}
-	if t := m.ticket(id); t != nil {
-		t.Archived = true
-		m.status = "archived " + id
-	}
-	m.rebuild()
 }
 
 // View renders the sidebar, or the open dialog.

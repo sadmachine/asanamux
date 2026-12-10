@@ -135,3 +135,8 @@ func (g Git) Merged(ctx context.Context, repo, branch, into string) (bool, error
 	}
 	return false, fmt.Errorf("git merge-base in %s: %s", repo, strings.TrimSpace(r.Stderr))
 }
+
+// HasBranch reports whether repo has a local branch named branch.
+func (g Git) HasBranch(ctx context.Context, repo, branch string) bool {
+	return g.hasRef(ctx, repo, "refs/heads/"+branch)
+}
