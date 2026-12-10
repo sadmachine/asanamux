@@ -1,0 +1,234 @@
+// Package tmux drives the tmux CLI: the asanamux session, panes parked in a
+// hidden session, and swapping them into view.
+package tmux
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+)
+
+// Session names.
+const (
+	Main = "asanamux"
+	Park = "asanamux-park"
+)
+
+// hold keeps a new parked pane alive until it is respawned with its real
+// command, so remain-on-exit is set before that command can exit.
+var hold = []string{"sleep", "86400"}
+
+const holdArgv = "sleep 86400"
+
+// Client runs tmux. A non-empty Socket selects a private server (tmux -L).
+type Client struct {
+	Socket string
+	Run    cmdrun.Runner
+}
+
+// PaneSpec is a command to run in a new pane.
+type PaneSpec struct {
+	Dir  string
+	Env  map[string]string
+	Argv []string
+}
+
+// PaneInfo is a pane's liveness.
+type PaneInfo struct {
+	Dead       bool
+	ExitStatus int
+	Session    string
+}
+
+func (c Client) base() []string {
+	if c.Socket != "" {
+		return []string{"tmux", "-L", c.Socket}
+	}
+	return []string{"tmux"}
+}
+
+// tmux runs one tmux command; a non-zero exit is an error carrying stderr.
+func (c Client) tmux(ctx context.Context, stdin io.Reader, args ...string) (string, error) {
+	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), args...), Stdin: stdin})
+	if err != nil {
+		return "", fmt.Errorf("tmux %s: %w", args[0], err)
+	}
+	if r.ExitCode != 0 {
+		return r.Stdout, fmt.Errorf("tmux %s: %s", args[0], strings.TrimSpace(r.Stderr))
+	}
+	return r.Stdout, nil
+}
+
+func envFlags(env map[string]string) []string {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, k := range keys {
+		out = append(out, "-e", k+"="+env[k])
+	}
+	return out
+}
+
+func (s PaneSpec) flags() []string {
+	var out []string
+	if s.Dir != "" {
+		out = append(out, "-c", s.Dir)
+	}
+	return append(out, envFlags(s.Env)...)
+}
+
+// HasSession reports whether a session with exactly this name exists.
+func (c Client) HasSession(ctx context.Context, name string) (bool, error) {
+	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "has-session", "-t", "="+name)})
+	if err != nil {
+		return false, err
+	}
+	return r.ExitCode == 0, nil
+}
+
+// NewSession starts a detached session running argv and returns its pane.
+func (c Client) NewSession(ctx context.Context, name, dir string, argv []string) (string, error) {
+	args := []string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}
+	if dir != "" {
+		args = append(args, "-c", dir)
+	}
+	out, err := c.tmux(ctx, nil, append(args, argv...)...)
+	return strings.TrimSpace(out), err
+}
+
+// Split opens a pane to the right of target and leaves target width columns.
+func (c Client) Split(ctx context.Context, target string, width int, spec PaneSpec) (string, error) {
+	args := append([]string{"split-window", "-h", "-P", "-F", "#{pane_id}", "-t", target}, spec.flags()...)
+	out, err := c.tmux(ctx, nil, append(args, spec.Argv...)...)
+	if err != nil {
+		return "", err
+	}
+	if _, err := c.tmux(ctx, nil, "resize-pane", "-t", target, "-x", strconv.Itoa(width)); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out), nil
+}
+
+// NewParkedPane starts spec in a new window of the park session, creating the
+// session when needed. The pane stays after its command exits.
+func (c Client) NewParkedPane(ctx context.Context, spec PaneSpec) (string, error) {
+	ok, err := c.HasSession(ctx, Park)
+	if err != nil {
+		return "", err
+	}
+	var out string
+	if ok {
+		out, err = c.tmux(ctx, nil, append([]string{"new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=" + Park + ":"}, hold...)...)
+	} else {
+		out, err = c.tmux(ctx, nil, append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", Park}, hold...)...)
+	}
+	if err != nil {
+		return "", err
+	}
+	pane := strings.TrimSpace(out)
+	if _, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, "remain-on-exit", "on"); err != nil {
+		return "", err
+	}
+	args := append([]string{"respawn-pane", "-k", "-t", pane}, spec.flags()...)
+	if _, err := c.tmux(ctx, nil, append(args, spec.Argv...)...); err != nil {
+		_ = c.Kill(ctx, pane)
+		return "", err
+	}
+	return pane, nil
+}
+
+// Swap puts pane where shown is; shown takes pane's old place.
+func (c Client) Swap(ctx context.Context, shown, pane string) error {
+	_, err := c.tmux(ctx, nil, "swap-pane", "-d", "-s", pane, "-t", shown)
+	return err
+}
+
+// Paste types text into pane as a bracketed paste, then Enter when enter.
+func (c Client) Paste(ctx context.Context, pane, text string, enter bool) error {
+	if _, err := c.tmux(ctx, strings.NewReader(text), "load-buffer", "-b", "asanamux", "-"); err != nil {
+		return err
+	}
+	if _, err := c.tmux(ctx, nil, "paste-buffer", "-p", "-d", "-b", "asanamux", "-t", pane); err != nil {
+		return err
+	}
+	if enter {
+		_, err := c.tmux(ctx, nil, "send-keys", "-t", pane, "Enter")
+		return err
+	}
+	return nil
+}
+
+// Panes lists every pane on the server. No server means no panes.
+func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
+	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "list-panes", "-a", "-F",
+		"#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{session_name}")})
+	if err != nil {
+		return nil, err
+	}
+	panes := map[string]PaneInfo{}
+	if r.ExitCode != 0 {
+		if strings.Contains(r.Stderr, "no server running") || strings.Contains(r.Stderr, "error connecting") {
+			return panes, nil
+		}
+		return nil, fmt.Errorf("tmux list-panes: %s", strings.TrimSpace(r.Stderr))
+	}
+	for _, line := range strings.Split(strings.TrimSpace(r.Stdout), "\n") {
+		f := strings.Split(line, "\t")
+		if len(f) != 4 {
+			continue
+		}
+		status, _ := strconv.Atoi(f[2])
+		panes[f[0]] = PaneInfo{Dead: f[1] == "1", ExitStatus: status, Session: f[3]}
+	}
+	return panes, nil
+}
+
+// Kill closes a pane.
+func (c Client) Kill(ctx context.Context, pane string) error {
+	_, err := c.tmux(ctx, nil, "kill-pane", "-t", pane)
+	return err
+}
+
+// Zoom zooms pane's window onto pane, or unzooms it, when it is not already so.
+func (c Client) Zoom(ctx context.Context, pane string, on bool) error {
+	out, err := c.tmux(ctx, nil, "display-message", "-p", "-t", pane, "#{window_zoomed_flag}")
+	if err != nil {
+		return err
+	}
+	if (strings.TrimSpace(out) == "1") == on {
+		return nil
+	}
+	_, err = c.tmux(ctx, nil, "resize-pane", "-Z", "-t", pane)
+	return err
+}
+
+// Detach detaches the client showing the asanamux session.
+func (c Client) Detach(ctx context.Context) error {
+	_, err := c.tmux(ctx, nil, "detach-client", "-s", Main)
+	return err
+}
+
+// Attach shows session name: switch-client inside tmux, else replace this
+// process with `tmux attach`.
+func (c Client) Attach(ctx context.Context, name string) error {
+	if os.Getenv("TMUX") != "" {
+		_, err := c.tmux(ctx, nil, "switch-client", "-t", "="+name)
+		return err
+	}
+	bin, err := exec.LookPath("tmux")
+	if err != nil {
+		return err
+	}
+	return syscall.Exec(bin, append(c.base(), "attach-session", "-t", "="+name), os.Environ())
+}
