@@ -1,0 +1,167 @@
+// Package workflow works out each step's status, the ticket's stage, and
+// whether it needs the user, from stored progress and facts read from git,
+// agents, and merge request providers.
+package workflow
+
+import (
+	"fmt"
+	"path"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+)
+
+// Status is a step's status.
+type Status string
+
+// Step statuses.
+const (
+	Pending   Status = "pending"
+	Available Status = "available"
+	Running   Status = "running"
+	Done      Status = "done"
+	Skipped   Status = "skipped"
+	Failed    Status = "failed"
+)
+
+// Group is where a ticket sits in the sidebar, in display order.
+type Group int
+
+// Sidebar groups.
+const (
+	NeedsYou Group = iota
+	Working
+	DoneGroup
+)
+
+// Facts are what asanamux read about a ticket. Agents is keyed by chat ID.
+type Facts struct {
+	Repos  []gitfacts.Repo
+	PRs    []prs.PR
+	Agents map[string]agentsrc.Row
+}
+
+// StepView is one step as the sidebar shows it. Hidden steps (review and
+// after, while the ticket has no commits) are not listed.
+type StepView struct {
+	Key, Type string
+	Status    Status
+	Detail    string
+	Hidden    bool
+}
+
+// View is a ticket's evaluated workflow.
+type View struct {
+	Steps      []StepView
+	Stage      string
+	Group      Group
+	Reasons    []string
+	Labels     []string
+	Unreviewed int
+}
+
+// Evaluate applies the workflow rules to one ticket.
+func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
+	v := View{Labels: Labels(p, f.Repos)}
+	reviewed := map[string]bool{}
+	for _, sha := range t.Reviewed {
+		reviewed[sha] = true
+	}
+	commits, unpushed := 0, 0
+	for _, r := range f.Repos {
+		commits += len(r.Commits)
+		unpushed += r.Unpushed
+		for _, c := range r.Commits {
+			if !reviewed[c.SHA] {
+				v.Unreviewed++
+			}
+		}
+	}
+	finished := map[string]bool{}
+	allBefore := true
+	hide := false
+	for _, s := range p.Steps {
+		sv := StepView{Key: s.Key(), Type: s.Type}
+		if s.Type == config.StepReview && commits == 0 {
+			hide = true
+		}
+		sv.Hidden = hide
+		stored, ok := t.Steps[sv.Key]
+		switch {
+		case s.Type == config.StepReview && stored.Status == state.StatusDone && v.Unreviewed > 0:
+			sv.Status = Available
+			v.Reasons = append(v.Reasons, fmt.Sprintf("%d new commits since review", v.Unreviewed))
+		case ok && stored.Status != "":
+			sv.Status, sv.Detail = Status(stored.Status), stored.Detail
+		case s.Type == config.StepReview:
+			sv.Status = ifAvailable(commits > 0)
+		case s.Type == config.StepMR:
+			sv.Status = ifAvailable(commits > 0 && unpushed == 0)
+		default:
+			sv.Status = ifAvailable(allBefore || finished[s.After])
+		}
+		if sv.Status == Failed {
+			v.Reasons = append(v.Reasons, sv.Key+" failed")
+		}
+		end := sv.Status == Done || sv.Status == Skipped
+		finished[sv.Key] = end
+		allBefore = allBefore && end
+		if !end && v.Stage == "" {
+			v.Stage = sv.Key
+		}
+		v.Steps = append(v.Steps, sv)
+	}
+	if v.Stage == "" && unpushed > 0 {
+		v.Reasons = append(v.Reasons, fmt.Sprintf("done but %d unpushed", unpushed))
+	}
+	if t.Draft {
+		v.Reasons = append(v.Reasons, "draft waiting")
+	}
+	v.Group = group(v, t, f)
+	return v
+}
+
+func ifAvailable(ok bool) Status {
+	if ok {
+		return Available
+	}
+	return Pending
+}
+
+func group(v View, t state.Ticket, f Facts) Group {
+	if len(v.Reasons) > 0 {
+		return NeedsYou
+	}
+	for _, c := range t.Chats {
+		if f.Agents[c.ID].State == agentsrc.Working {
+			return Working
+		}
+	}
+	for _, s := range v.Steps {
+		if s.Status == Running {
+			return Working
+		}
+	}
+	if v.Stage == "" {
+		return DoneGroup
+	}
+	return NeedsYou
+}
+
+// Labels names the touched repos with the profile's label rules, in rule
+// order, each label once.
+func Labels(p config.Profile, repos []gitfacts.Repo) []string {
+	var out []string
+	for _, rule := range p.Labels {
+		for _, r := range repos {
+			if ok, _ := path.Match(rule.Path, r.Rel); ok {
+				out = append(out, rule.Label)
+				break
+			}
+		}
+	}
+	return out
+}

@@ -1,0 +1,179 @@
+package workflow
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+)
+
+func fuse(t *testing.T) config.Profile {
+	t.Helper()
+	c, err := config.Load("../config/testdata/fuse.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Profiles[0]
+}
+
+func repo(rel string, unpushed int, shas ...string) gitfacts.Repo {
+	r := gitfacts.Repo{Path: "/w/" + rel, Rel: rel, Unpushed: unpushed, Clean: true}
+	for _, s := range shas {
+		r.Commits = append(r.Commits, gitfacts.Commit{SHA: s, Subject: "s " + s})
+	}
+	return r
+}
+
+func statuses(v View) string {
+	var parts []string
+	for _, s := range v.Steps {
+		st := string(s.Status)
+		if s.Hidden {
+			st += "(hidden)"
+		}
+		parts = append(parts, s.Key+"="+st)
+	}
+	return strings.Join(parts, " ")
+}
+
+func done(keys ...string) map[string]state.StepState {
+	m := map[string]state.StepState{}
+	for _, k := range keys {
+		m[k] = state.StepState{Status: state.StatusDone}
+	}
+	return m
+}
+
+func TestExploreOnlyTicket(t *testing.T) {
+	v := Evaluate(fuse(t), state.Ticket{ID: "1"}, Facts{})
+	want := "fix=available review=pending(hidden) dev push=pending(hidden) ticket comment=pending(hidden) mr=pending(hidden)"
+	if got := statuses(v); got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	if v.Stage != "fix" || v.Group != NeedsYou {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestCommitsMakeReviewAvailable(t *testing.T) {
+	v := Evaluate(fuse(t), state.Ticket{ID: "1"}, Facts{Repos: []gitfacts.Repo{repo(".", 2, "a", "b")}})
+	if got := statuses(v); got != "fix=available review=available dev push=pending ticket comment=pending mr=pending" {
+		t.Fatal(got)
+	}
+	if v.Unreviewed != 2 {
+		t.Fatalf("unreviewed %d", v.Unreviewed)
+	}
+}
+
+func TestReviewedAndDoneMakesDevPushAvailable(t *testing.T) {
+	tk := state.Ticket{ID: "1", Steps: done("fix", "review"), Reviewed: []string{"a"}}
+	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 1, "a")}})
+	if got := statuses(v); got != "fix=done review=done dev push=available ticket comment=pending mr=pending" {
+		t.Fatal(got)
+	}
+	if v.Stage != "dev push" {
+		t.Fatal(v.Stage)
+	}
+}
+
+func TestNewCommitsReopenReview(t *testing.T) {
+	tk := state.Ticket{ID: "1", Steps: done("fix", "review"), Reviewed: []string{"a"}}
+	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 0, "a", "b")}})
+	if v.Steps[1].Status != Available || v.Unreviewed != 1 {
+		t.Fatalf("%s %d", statuses(v), v.Unreviewed)
+	}
+	if !reflect.DeepEqual(v.Reasons, []string{"1 new commits since review"}) || v.Group != NeedsYou {
+		t.Fatalf("%v %v", v.Reasons, v.Group)
+	}
+}
+
+func TestUnpushedBlocksMR(t *testing.T) {
+	tk := state.Ticket{ID: "1", Steps: done("fix", "review", "dev push", "ticket comment"), Reviewed: []string{"a", "c"}}
+	f := Facts{Repos: []gitfacts.Repo{repo(".", 0, "a"), repo("vendor/imarc/cpa-tech", 1, "c")}}
+	if v := Evaluate(fuse(t), tk, f); v.Steps[4].Status != Pending {
+		t.Fatal(statuses(v))
+	}
+	f.Repos[1].Unpushed = 0
+	if v := Evaluate(fuse(t), tk, f); v.Steps[4].Status != Available {
+		t.Fatal(statuses(v))
+	}
+}
+
+func TestStoredStatusWins(t *testing.T) {
+	tk := state.Ticket{ID: "1", Steps: map[string]state.StepState{
+		"fix": {Status: state.StatusSkipped}, "review": {Status: state.StatusRunning}, "dev push": {Status: state.StatusFailed, Detail: "exit 1"},
+	}}
+	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 0, "a")}})
+	if got := statuses(v); got != "fix=skipped review=running dev push=failed ticket comment=pending mr=available" {
+		t.Fatal(got)
+	}
+	if v.Steps[2].Detail != "exit 1" || !reflect.DeepEqual(v.Reasons, []string{"dev push failed"}) || v.Group != NeedsYou {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestAfterUnlocksStep(t *testing.T) {
+	p := config.Profile{Steps: []config.Step{{Type: "chat", Name: "fix"}, {Type: "review"}, {Type: "command", Name: "lint", Run: []string{"x"}, After: "fix"}}}
+	v := Evaluate(p, state.Ticket{Steps: done("fix")}, Facts{Repos: []gitfacts.Repo{repo(".", 0, "a")}})
+	if v.Steps[2].Status != Available {
+		t.Fatal(statuses(v))
+	}
+}
+
+func TestDoneButUnpushed(t *testing.T) {
+	tk := state.Ticket{Steps: done("fix", "review", "dev push", "ticket comment", "mr"), Reviewed: []string{"a"}}
+	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 2, "a")}})
+	if v.Stage != "" || !reflect.DeepEqual(v.Reasons, []string{"done but 2 unpushed"}) || v.Group != NeedsYou {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestDraftReason(t *testing.T) {
+	v := Evaluate(fuse(t), state.Ticket{Draft: true}, Facts{})
+	if !reflect.DeepEqual(v.Reasons, []string{"draft waiting"}) {
+		t.Fatal(v.Reasons)
+	}
+}
+
+func TestGroups(t *testing.T) {
+	p := fuse(t)
+	chats := []state.Chat{{ID: "c1"}}
+	working := Facts{Agents: map[string]agentsrc.Row{"c1": {State: agentsrc.Working}}}
+	if v := Evaluate(p, state.Ticket{Chats: chats}, working); v.Group != Working {
+		t.Fatalf("working agent: %v", v.Group)
+	}
+	idle := Facts{Agents: map[string]agentsrc.Row{"c1": {State: agentsrc.Idle}}}
+	if v := Evaluate(p, state.Ticket{Chats: chats}, idle); v.Group != NeedsYou {
+		t.Fatalf("idle agent: %v", v.Group)
+	}
+	running := state.Ticket{Steps: map[string]state.StepState{"fix": {Status: state.StatusDone}, "review": {Status: state.StatusRunning}}}
+	if v := Evaluate(p, running, Facts{}); v.Group != Working {
+		t.Fatalf("running step: %v", v.Group)
+	}
+	all := state.Ticket{Steps: done("fix", "review", "dev push", "ticket comment", "mr")}
+	if v := Evaluate(p, all, Facts{}); v.Group != DoneGroup {
+		t.Fatalf("done: %v", v.Group)
+	}
+}
+
+func TestLabels(t *testing.T) {
+	p := fuse(t)
+	both := []gitfacts.Repo{repo(".", 0, "a"), repo("vendor/imarc/cpa-tech", 0, "b")}
+	if got := Labels(p, both); !reflect.DeepEqual(got, []string{"xplat", "society"}) {
+		t.Fatal(got)
+	}
+	if got := Labels(p, both[1:]); !reflect.DeepEqual(got, []string{"xplat"}) {
+		t.Fatal(got)
+	}
+	if got := Labels(p, nil); got != nil {
+		t.Fatal(got)
+	}
+	v := Evaluate(p, state.Ticket{}, Facts{Repos: both})
+	if !reflect.DeepEqual(v.Labels, []string{"xplat", "society"}) {
+		t.Fatal(v.Labels)
+	}
+}

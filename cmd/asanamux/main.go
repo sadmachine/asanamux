@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
@@ -48,7 +49,7 @@ func run(args []string) int {
 			case "add":
 				return runAdd(ctx, args[1:], st, cfg, cmdrun.Exec{}, os.Stdout)
 			case "summary":
-				return runSummary(ctx, args[1:], st)
+				return runSummary(ctx, args[1:], st, cfg)
 			}
 			self, err := os.Executable()
 			if err != nil {
@@ -87,21 +88,27 @@ func withDeps(fn func(config.Config, state.Store) error) error {
 	return fn(cfg, st)
 }
 
-// runSummary prints a ticket summary and waits, so the pane stays open
-// until asanamux closes it.
-func runSummary(ctx context.Context, args []string, st state.Store) error {
-	var t state.Ticket
-	if len(args) > 0 {
-		s, err := st.Load()
-		if err != nil {
-			return err
+// runSummary prints a ticket summary every 5 seconds until asanamux closes
+// the pane.
+func runSummary(ctx context.Context, args []string, st state.Store, cfg config.Config) error {
+	tick := time.NewTicker(5 * time.Second)
+	defer tick.Stop()
+	for {
+		var t state.Ticket
+		if len(args) > 0 {
+			if s, err := st.Load(); err == nil {
+				if p := s.Ticket(args[0]); p != nil {
+					t = *p
+				}
+			}
 		}
-		if p := s.Ticket(args[0]); p != nil {
-			t = *p
+		v, repos := ticketFacts(ctx, cfg, cmdrun.Exec{}, t)
+		fmt.Print("\033[H\033[2J")
+		writeSummary(os.Stdout, t, v, repos)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-tick.C:
 		}
 	}
-	fmt.Print("\033[H\033[2J")
-	writeSummary(os.Stdout, t)
-	<-ctx.Done()
-	return nil
 }
