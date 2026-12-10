@@ -1,0 +1,257 @@
+// Package chat starts and resumes the agent chats under a ticket.
+package chat
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+)
+
+// launch is the fixed script every agent pane runs: the provider command
+// with the prompt file's text as its last argument. Ticket text only ever
+// reaches the agent through the file.
+const launch = `exec "$@" "$(cat "$ASANAMUX_PROMPT")"`
+
+// Starter starts and resumes chats.
+type Starter struct {
+	Cfg   config.Config
+	Store state.Store
+	Tmux  tmux.Client
+	Run   cmdrun.Runner
+}
+
+// StartRequest describes a new chat. StepPrompt is appended last, for steps
+// that start a chat to do their work.
+type StartRequest struct {
+	TicketID, Kind, Provider, Extra, StepPrompt string
+	Handoff                                     bool
+	Options                                     map[string]bool
+}
+
+// BuildPrompt joins the prompt's parts in order, skipping empty ones.
+func BuildPrompt(extra, ticketText, handoff, profilePrompt string, optionPrompts []string, stepPrompt string) string {
+	if handoff != "" {
+		handoff = "Handoff note from an earlier chat:\n\n" + handoff
+	}
+	parts := append([]string{extra, ticketText, handoff, profilePrompt}, optionPrompts...)
+	parts = append(parts, stepPrompt)
+	var out []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, "\n\n")
+}
+
+// HandoffFile is where agents write a ticket's handoff note.
+func HandoffFile(st state.Store, id string) (string, error) {
+	dir, err := st.TicketDir(id)
+	return filepath.Join(dir, "handoff.md"), err
+}
+
+// Start opens a new chat pane, parked, and records the chat.
+func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) {
+	snap, err := s.Store.Load()
+	if err != nil {
+		return state.Chat{}, err
+	}
+	tp := snap.Ticket(r.TicketID)
+	if tp == nil {
+		return state.Chat{}, fmt.Errorf("no ticket %s", r.TicketID)
+	}
+	t := *tp
+	prov, ok := s.Cfg.Agent.Providers[r.Provider]
+	if !ok {
+		return state.Chat{}, fmt.Errorf("unknown agent provider %q; add [agent.providers.%s]", r.Provider, r.Provider)
+	}
+	p, _ := s.Cfg.Profile(t.Profile)
+	dir := t.Repo
+	if r.Kind == state.KindFix {
+		if dir, err = s.worktree(ctx, t); err != nil {
+			return state.Chat{}, err
+		}
+		t.Worktree = dir
+	}
+	tdir, err := s.Store.TicketDir(t.ID)
+	if err != nil {
+		return state.Chat{}, err
+	}
+	handoffPath := filepath.Join(tdir, "handoff.md")
+	handoff := ""
+	if r.Handoff {
+		b, _ := os.ReadFile(handoffPath)
+		handoff = string(b)
+	}
+	var opts []string
+	for _, o := range p.Options {
+		if r.Options[o.ID] {
+			opts = append(opts, o.Prompt)
+		}
+	}
+	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Dir: dir, Options: r.Options, Created: time.Now()}
+	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, r.StepPrompt)
+	promptFile := filepath.Join(tdir, "chats", c.ID, "prompt.md")
+	if err := os.MkdirAll(filepath.Dir(promptFile), 0o700); err != nil {
+		return c, err
+	}
+	if err := os.WriteFile(promptFile, []byte(prompt), 0o600); err != nil {
+		return c, err
+	}
+	argv := cmdrun.Expand(prov.Command, nil)
+	if len(prov.SessionArg) > 0 {
+		c.SessionID = uuid4()
+		argv = append(argv, cmdrun.Expand(prov.SessionArg, cmdrun.Vars{"session_id": c.SessionID})...)
+	}
+	env := s.env(t, p)
+	env["ASANAMUX_PROMPT"] = promptFile
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: append([]string{"sh", "-c", launch, "sh"}, argv...)})
+	if err != nil {
+		return c, err
+	}
+	_, err = s.Store.Update(func(st *state.State) error {
+		tk := st.Ticket(t.ID)
+		if tk == nil {
+			return fmt.Errorf("ticket %s was removed", t.ID)
+		}
+		if r.Kind == state.KindFix {
+			tk.Worktree = dir
+		}
+		tk.Chats = append(tk.Chats, c)
+		st.LastProvider = r.Provider
+		return nil
+	})
+	return c, err
+}
+
+// Resume reopens a stopped chat with its provider's resume command.
+func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Chat, error) {
+	snap, err := s.Store.Load()
+	if err != nil {
+		return state.Chat{}, err
+	}
+	t := snap.Ticket(ticketID)
+	if t == nil {
+		return state.Chat{}, fmt.Errorf("no ticket %s", ticketID)
+	}
+	var c state.Chat
+	for _, ch := range t.Chats {
+		if ch.ID == chatID {
+			c = ch
+		}
+	}
+	prov := s.Cfg.Agent.Providers[c.Provider]
+	if c.SessionID == "" || len(prov.Resume) == 0 {
+		return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
+	}
+	p, _ := s.Cfg.Profile(t.Profile)
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: c.Dir, Env: s.env(*t, p),
+		Argv: cmdrun.Expand(prov.Resume, cmdrun.Vars{"session_id": c.SessionID})})
+	if err != nil {
+		return c, err
+	}
+	_, err = s.Store.Update(func(st *state.State) error {
+		if tk := st.Ticket(ticketID); tk != nil {
+			for i := range tk.Chats {
+				if tk.Chats[i].ID == chatID {
+					tk.Chats[i].Pane = c.Pane
+				}
+			}
+		}
+		return nil
+	})
+	return c, err
+}
+
+func (s Starter) env(t state.Ticket, p config.Profile) map[string]string {
+	handoff, _ := HandoffFile(s.Store, t.ID)
+	env := map[string]string{"ASANAMUX_TICKET_ID": t.ID, "ASANAMUX_BRANCH": t.Branch, "ASANAMUX_WORKTREE": t.Worktree, "ASANAMUX_HANDOFF_FILE": handoff}
+	vars := cmdrun.Vars{"id": t.ID, "branch": t.Branch}
+	for k, v := range p.Env {
+		env[k] = cmdrun.Expand([]string{v}, vars)[0]
+	}
+	return env
+}
+
+// worktree returns the ticket worktree, creating it with workspace.create.
+func (s Starter) worktree(ctx context.Context, t state.Ticket) (string, error) {
+	if t.Worktree != "" {
+		if fi, err := os.Stat(t.Worktree); err == nil && fi.IsDir() {
+			return t.Worktree, nil
+		}
+	}
+	if t.Branch == "" {
+		return "", errors.New("a fix chat needs the ticket's branch; add the ticket again with --branch")
+	}
+	if len(s.Cfg.Workspace.Create) == 0 {
+		return "", errors.New("workspace.create is not configured")
+	}
+	r, err := s.Run.Run(ctx, cmdrun.Cmd{
+		Argv: cmdrun.Expand(s.Cfg.Workspace.Create, cmdrun.Vars{"id": t.ID, "branch": t.Branch, "repo": t.Repo}),
+		Dir:  t.Repo,
+		Env:  []string{"ASANAMUX_REPO=" + t.Repo, "ASANAMUX_BRANCH=" + t.Branch},
+	})
+	if err != nil {
+		return "", fmt.Errorf("workspace.create: %w", err)
+	}
+	if r.ExitCode != 0 {
+		return "", fmt.Errorf("workspace.create: exit %d: %s", r.ExitCode, strings.TrimSpace(r.Stderr))
+	}
+	lines := strings.Split(strings.TrimSpace(r.Stdout), "\n")
+	path := strings.TrimSpace(lines[len(lines)-1])
+	if fi, err := os.Stat(path); !filepath.IsAbs(path) || err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("workspace.create printed %q; want the worktree's absolute path as the last line", path)
+	}
+	return path, nil
+}
+
+// ticketText runs ticket.show, falling back to the text saved by add.
+func (s Starter) ticketText(ctx context.Context, t state.Ticket) string {
+	saved := ""
+	if t.ContextFile != "" {
+		b, _ := os.ReadFile(t.ContextFile)
+		saved = string(b)
+	}
+	if len(s.Cfg.Ticket.Show) == 0 {
+		return saved
+	}
+	sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	r, err := s.Run.Run(sctx, cmdrun.Cmd{Argv: cmdrun.Expand(s.Cfg.Ticket.Show, cmdrun.Vars{"id": t.ID}), Dir: t.Repo})
+	if err == nil && r.ExitCode == 0 && strings.TrimSpace(r.Stdout) != "" {
+		return r.Stdout
+	}
+	why := ""
+	if err != nil {
+		why = err.Error()
+	} else {
+		why = strings.TrimSpace(r.Stderr)
+	}
+	return fmt.Sprintf("(Could not refresh the ticket: %s. Using the text saved when it was added.)\n\n%s", why, saved)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func uuid4() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}

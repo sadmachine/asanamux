@@ -85,6 +85,14 @@ func press(m *Model, key string) {
 		msg = tea.KeyPressMsg{Code: tea.KeyEnter}
 	case "down":
 		msg = tea.KeyPressMsg{Code: tea.KeyDown}
+	case "esc":
+		msg = tea.KeyPressMsg{Code: tea.KeyEscape}
+	case "tab":
+		msg = tea.KeyPressMsg{Code: tea.KeyTab}
+	case "space":
+		msg = tea.KeyPressMsg{Code: tea.KeySpace, Text: " "}
+	case "right":
+		msg = tea.KeyPressMsg{Code: tea.KeyRight}
 	default:
 		msg = tea.KeyPressMsg{Code: rune(key[0]), Text: key}
 	}

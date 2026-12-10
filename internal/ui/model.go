@@ -58,7 +58,12 @@ type Model struct {
 	lastSlow time.Time
 	width    int
 	height   int
+	dialog   dialog
 }
+
+var paneAlive = tmux.PaneInfo{Session: tmux.Park}
+
+func bgctx() context.Context { return context.Background() }
 
 type tickMsg struct{}
 
@@ -170,7 +175,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{} })
 	case tickMsg:
 		return m, m.refresh()
+	case chatStartedMsg:
+		return m, m.chatStarted(msg)
 	case tea.KeyPressMsg:
+		if m.dialog != nil {
+			return m, m.dialog.handle(m, msg)
+		}
 		return m, m.key(msg.String())
 	}
 	return m, nil
@@ -207,7 +217,11 @@ func (m *Model) key(k string) tea.Cmd {
 	switch m.action(k) {
 	case "show":
 		if r, ok := m.selected(); ok {
-			m.show(r)
+			return m.show(r)
+		}
+	case "chat":
+		if r, ok := m.selected(); ok {
+			m.openChatDialog(r.TicketID)
 		}
 	case "archive":
 		if r, ok := m.selected(); ok {
@@ -251,16 +265,20 @@ func (m *Model) alive(pane string) bool {
 }
 
 // show swaps the row's pane into the work slot: a live chat's own pane, else
-// the ticket's summary pane.
-func (m *Model) show(r Row) {
+// the ticket's summary pane. A stopped chat that can resume is resumed.
+func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
 	if t == nil {
-		return
+		return nil
 	}
 	target := ""
 	if r.Kind == ChatRow {
-		if c := m.chat(t, r.ChatID); c != nil && m.alive(c.Pane) {
-			target = c.Pane
+		if c := m.chat(t, r.ChatID); c != nil {
+			if m.alive(c.Pane) {
+				target = c.Pane
+			} else if m.resumable(*c) {
+				return m.resumeChat(t.ID, c.ID)
+			}
 		}
 	}
 	if target == "" {
@@ -269,6 +287,11 @@ func (m *Model) show(r Row) {
 	if target != "" {
 		m.display(target)
 	}
+	return nil
+}
+
+func (m *Model) resumable(c state.Chat) bool {
+	return c.SessionID != "" && len(m.deps.Cfg.Agent.Providers[c.Provider].Resume) > 0
 }
 
 func (m *Model) summaryPane(id string) string {
@@ -326,8 +349,13 @@ func (m *Model) archive(id string) {
 	m.rebuild()
 }
 
-// View renders the sidebar.
+// View renders the sidebar, or the open dialog.
 func (m *Model) View() tea.View {
+	if m.dialog != nil {
+		v := tea.NewView(m.dialogView())
+		v.AltScreen = true
+		return v
+	}
 	var b strings.Builder
 	active := 0
 	for _, t := range m.st.Tickets {
@@ -355,7 +383,7 @@ func (m *Model) View() tea.View {
 	for i := end - start; i < room; i++ {
 		b.WriteString("\n")
 	}
-	foot := muted.Render(" enter show  A archive  q detach")
+	foot := muted.Render(" enter show  c chat  A archive  q detach")
 	if m.status != "" {
 		foot = warn.Render(" " + truncate(m.status, m.width-1))
 	}
@@ -404,7 +432,7 @@ func (m *Model) renderRow(r Row) string {
 
 func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
 	if !m.alive(c.Pane) {
-		if c.SessionID != "" && len(m.deps.Cfg.Agent.Providers[c.Provider].Resume) > 0 {
+		if m.resumable(c) {
 			return "○", "stopped · resumable", warn.Render
 		}
 		return "○", "ended", muted.Render
