@@ -62,6 +62,8 @@ type StepState struct {
 	Status string `json:"status"` // StatusRunning, StatusDone, StatusSkipped, StatusFailed
 	Detail string `json:"detail,omitempty"`
 	Pane   string `json:"pane,omitempty"` // a command step's pane
+	// Links holds merge request URLs by repo path relative to the worktree.
+	Links map[string]string `json:"links,omitempty"`
 }
 
 // Stored step statuses.

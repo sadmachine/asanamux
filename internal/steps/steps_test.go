@@ -294,3 +294,71 @@ func TestStartRejectsUnavailable(t *testing.T) {
 		t.Fatal("started an unknown step")
 	}
 }
+
+var mrStep = config.Step{Type: "mr", Targets: []string{"next", "release"}, Create: []string{"glab", "mr", "create", "--source-branch", "{branch}", "--target-branch", "{target}"}}
+
+func mrTicket(e *env) ticket {
+	s, _ := e.r.Store.Load()
+	return ticket{t: *s.Ticket("42"), p: profile, repos: []gitfacts.Repo{
+		{Path: "/w", Rel: ".", Commits: []gitfacts.Commit{{SHA: "a"}}},
+		{Path: "/w/vendor/x", Rel: "vendor/x", Commits: []gitfacts.Commit{{SHA: "b"}}},
+	}}
+}
+
+func TestMRCreatesPerRepo(t *testing.T) {
+	e := setup(t)
+	e.replies["glab"] = cmdrun.Result{Stdout: "Creating merge request...\nhttps://gitlab/x/-/merge_requests/1\n"}
+	if _, err := e.r.start(context.Background(), mrTicket(e), mrStep, "next"); err != nil {
+		t.Fatal(err)
+	}
+	calls := e.calls("glab")
+	if len(calls) != 2 || calls[0].Dir != "/w" || calls[1].Dir != "/w/vendor/x" {
+		t.Fatalf("%+v", calls)
+	}
+	if strings.Join(calls[0].Argv, " ") != "glab mr create --source-branch fix/42 --target-branch next" || !slices.Contains(calls[0].Env, "ASANAMUX_TARGET=next") {
+		t.Fatalf("%q %q", calls[0].Argv, calls[0].Env)
+	}
+	got := e.step(t, "mr")
+	if got.Status != "done" || got.Links["."] != "https://gitlab/x/-/merge_requests/1" || got.Links["vendor/x"] == "" {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMRPartialFailureRetriesOnlyFailed(t *testing.T) {
+	e := setup(t)
+	e.run.Reply = func(orig func(cmdrun.Cmd) (cmdrun.Result, error)) func(cmdrun.Cmd) (cmdrun.Result, error) {
+		return func(c cmdrun.Cmd) (cmdrun.Result, error) {
+			if c.Argv[0] == "glab" && c.Dir == "/w/vendor/x" {
+				return cmdrun.Result{ExitCode: 1, Stderr: "403 Forbidden\ndetails"}, nil
+			}
+			if c.Argv[0] == "glab" {
+				return cmdrun.Result{Stdout: "https://gitlab/site/1\n"}, nil
+			}
+			return orig(c)
+		}
+	}(e.run.Reply)
+	if _, err := e.r.start(context.Background(), mrTicket(e), mrStep, "next"); err == nil {
+		t.Fatal("want error")
+	}
+	got := e.step(t, "mr")
+	if got.Status != "failed" || got.Links["."] != "https://gitlab/site/1" || !strings.Contains(got.Detail, "vendor/x: 403 Forbidden") {
+		t.Fatalf("%+v", got)
+	}
+	_, _ = e.r.start(context.Background(), mrTicket(e), mrStep, "next")
+	n := 0
+	for _, c := range e.calls("glab") {
+		if c.Dir == "/w" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("site MR created %d times", n)
+	}
+}
+
+func TestMRRejectsUnknownTarget(t *testing.T) {
+	e := setup(t)
+	if _, err := e.r.start(context.Background(), mrTicket(e), mrStep, "main"); err == nil || len(e.calls("glab")) != 0 {
+		t.Fatal("ran with an unlisted target")
+	}
+}

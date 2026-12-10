@@ -229,7 +229,7 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 		}
 		next, also, err := r.check(ctx, *t, step, cur, panes, repos, labels, checkAgents)
 		errs = append(errs, err)
-		if next != cur {
+		if next.Status != cur.Status || next.Detail != cur.Detail {
 			errs = append(errs, r.setStep(t.ID, step.Key(), next, also))
 		}
 	}
@@ -300,7 +300,48 @@ func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur st
 	return cur, nil, nil
 }
 
-// mr is implemented with the merge request step.
-func (r Runner) mr(context.Context, ticket, config.Step, string) error {
-	return errors.New("merge request steps are not supported yet")
+// mr opens a merge request from the ticket branch to target in every
+// touched repo. Repos that already have one are skipped, so a retry only
+// creates the missing ones.
+func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string) error {
+	if !slices.Contains(s.Targets, target) {
+		return fmt.Errorf("%q is not one of this step's targets (%s)", target, strings.Join(s.Targets, ", "))
+	}
+	links := map[string]string{}
+	for k, v := range tk.t.Steps[s.Key()].Links {
+		links[k] = v
+	}
+	var failures []string
+	for _, repo := range tk.repos {
+		if links[repo.Rel] != "" {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, time.Minute)
+		res, err := r.Run.Run(cctx, cmdrun.Cmd{
+			Argv: cmdrun.Expand(s.Create, cmdrun.Vars{"id": tk.t.ID, "branch": tk.t.Branch, "target": target, "repo": repo.Path}),
+			Dir:  repo.Path,
+			Env:  StepEnv(tk.t, tk.repos, tk.labels, map[string]string{"ASANAMUX_TARGET": target}),
+		})
+		cancel()
+		if err == nil && res.ExitCode != 0 {
+			err = errors.New(strings.SplitN(strings.TrimSpace(res.Stderr), "\n", 2)[0])
+		}
+		if err != nil {
+			failures = append(failures, repo.Rel+": "+err.Error())
+			continue
+		}
+		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
+		links[repo.Rel] = strings.TrimSpace(lines[len(lines)-1])
+	}
+	next := state.StepState{Status: state.StatusDone, Links: links}
+	if len(failures) > 0 {
+		next.Status, next.Detail = state.StatusFailed, strings.Join(failures, "; ")
+	}
+	if err := r.setStep(tk.t.ID, s.Key(), next, nil); err != nil {
+		return err
+	}
+	if len(failures) > 0 {
+		return errors.New(next.Detail)
+	}
+	return nil
 }
