@@ -1,0 +1,194 @@
+package ui
+
+import (
+	"context"
+	"maps"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/steps"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+)
+
+type stepStartedMsg struct {
+	pane string
+	err  error
+}
+
+type pollMsg struct{ err error }
+
+func (m *Model) stepRunner() steps.Runner {
+	return steps.Runner{Cfg: m.deps.Cfg, Store: m.deps.Store, Tmux: m.deps.Tmux, Run: m.deps.Run, Git: m.deps.Git, Chats: m.starter()}
+}
+
+func (m *Model) stepView(ticketID, key string) (workflow.StepView, config.Step, bool) {
+	t := m.ticket(ticketID)
+	if t == nil {
+		return workflow.StepView{}, config.Step{}, false
+	}
+	p := m.deps.profile(*t)
+	for i, s := range m.views[ticketID].Steps {
+		if s.Key == key && i < len(p.Steps) {
+			return s, p.Steps[i], true
+		}
+	}
+	return workflow.StepView{}, config.Step{}, false
+}
+
+// nextStep runs the ticket's first step that is ready.
+func (m *Model) nextStep(ticketID string) tea.Cmd {
+	for _, s := range m.views[ticketID].Steps {
+		if s.Hidden || s.Status != workflow.Available && s.Status != workflow.Failed {
+			continue
+		}
+		return m.runStep(ticketID, s.Key)
+	}
+	m.status = "no step is ready"
+	return nil
+}
+
+// runStep starts a step; chat steps are marked by hand and mr steps ask for
+// a target first.
+func (m *Model) runStep(ticketID, key string) tea.Cmd {
+	_, cfg, ok := m.stepView(ticketID, key)
+	if !ok {
+		return nil
+	}
+	switch cfg.Type {
+	case config.StepChat:
+		m.status = key + ": mark it done with x once the agent has finished"
+		return nil
+	case config.StepReview:
+		m.openReview(ticketID)
+		return nil
+	case config.StepMR:
+		m.openMRDialog(ticketID, cfg)
+		return nil
+	}
+	return m.startStep(ticketID, key, "")
+}
+
+func (m *Model) startStep(ticketID, key, target string) tea.Cmd {
+	m.status = "starting " + key + "…"
+	r := m.stepRunner()
+	return func() tea.Msg {
+		pane, err := r.Start(context.Background(), ticketID, key, target)
+		return stepStartedMsg{pane, err}
+	}
+}
+
+func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
+	if m.fail(msg.err) {
+		return m.refresh()
+	}
+	m.status = ""
+	if msg.pane != "" {
+		m.panes[msg.pane] = paneAlive
+		m.display(msg.pane)
+	}
+	return m.refresh()
+}
+
+// showStep shows a running command's pane, starts a ready step, or falls
+// back to the summary.
+func (m *Model) showStep(r Row) (tea.Cmd, bool) {
+	sv, _, ok := m.stepView(r.TicketID, r.StepKey)
+	if !ok {
+		return nil, false
+	}
+	t := m.ticket(r.TicketID)
+	if p := t.Steps[r.StepKey].Pane; p != "" && m.alive(p) || p != "" && m.panes[p].Dead {
+		m.display(p)
+		return nil, true
+	}
+	if sv.Status == workflow.Available || sv.Status == workflow.Failed {
+		return m.runStep(r.TicketID, r.StepKey), true
+	}
+	return nil, false
+}
+
+// pollSteps finishes running steps and starts auto steps in the background.
+func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
+	var ids []string
+	for _, t := range m.st.Tickets {
+		if t.Archived {
+			continue
+		}
+		p := m.deps.profile(t)
+		need := false
+		for _, s := range p.Steps {
+			need = need || s.Auto || t.Steps[s.Key()].Status == state.StatusRunning
+		}
+		if need {
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	r, panes, repos := m.stepRunner(), maps.Clone(m.panes), maps.Clone(m.repos)
+	return func() tea.Msg {
+		var err error
+		for _, id := range ids {
+			if e := r.Poll(context.Background(), id, panes, repos[id], checkAgents); e != nil {
+				err = e
+			}
+		}
+		return pollMsg{err}
+	}
+}
+
+func (m *Model) setStepStatus(ticketID, key, status string) {
+	st, err := m.deps.Store.Update(func(s *state.State) error {
+		t := s.Ticket(ticketID)
+		if t == nil {
+			return nil
+		}
+		if status == "" {
+			delete(t.Steps, key)
+			return nil
+		}
+		if t.Steps == nil {
+			t.Steps = map[string]state.StepState{}
+		}
+		t.Steps[key] = state.StepState{Status: status}
+		return nil
+	})
+	if !m.fail(err) {
+		m.st = st
+		m.evaluate()
+	}
+}
+
+func (m *Model) dismissDraft(ticketID string) {
+	st, err := m.deps.Store.Update(func(s *state.State) error {
+		if t := s.Ticket(ticketID); t != nil {
+			t.Draft = false
+		}
+		return nil
+	})
+	if !m.fail(err) {
+		m.st = st
+		m.evaluate()
+	}
+}
+
+// markDialog marks a step done or skipped, or clears its stored status.
+type markDialog struct{ ticketID, key string }
+
+func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	status, ok := map[string]string{"d": state.StatusDone, "s": state.StatusSkipped, "c": ""}[msg.String()]
+	if ok || msg.String() == "esc" {
+		m.closeDialog()
+	}
+	if ok {
+		m.setStepStatus(d.ticketID, d.key, status)
+	}
+	return nil
+}
+
+func (d *markDialog) render(int) string {
+	return accent.Render("Mark "+d.key) + "\n\n" + muted.Render("d done  s skip  c clear  esc cancel")
+}

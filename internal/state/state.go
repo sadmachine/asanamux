@@ -61,6 +61,7 @@ const (
 type StepState struct {
 	Status string `json:"status"` // StatusRunning, StatusDone, StatusSkipped, StatusFailed
 	Detail string `json:"detail,omitempty"`
+	Pane   string `json:"pane,omitempty"` // a command step's pane
 }
 
 // Stored step statuses.

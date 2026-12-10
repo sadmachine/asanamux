@@ -1,0 +1,296 @@
+package steps
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/chat"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+)
+
+type env struct {
+	r       Runner
+	run     *cmdrun.Fake
+	panes   map[string]tmux.PaneInfo
+	replies map[string]cmdrun.Result
+	wt      string
+}
+
+var profile = config.Profile{Name: "p", Labels: []config.Label{{Path: "vendor/*", Label: "xplat"}, {Path: ".", Label: "society"}},
+	Steps: []config.Step{
+		{Type: "chat", Name: "fix"},
+		{Type: "agent", Name: "dev push", Prompt: "/fuse-dev-push for {labels}", Check: []string{"check-dev", "{branch}"}},
+		{Type: "command", Name: "lint", Run: []string{"lint", "{id}"}},
+		{Type: "draft", Name: "comment", Prompt: "This is a {labels} change."},
+		{Type: "command", Name: "auto", Run: []string{"autorun"}, Auto: true},
+	}}
+
+func setup(t *testing.T, chats ...state.Chat) *env {
+	t.Helper()
+	e := &env{panes: map[string]tmux.PaneInfo{}, replies: map[string]cmdrun.Result{}, wt: t.TempDir()}
+	for _, c := range chats {
+		e.panes[c.Pane] = tmux.PaneInfo{}
+	}
+	e.run = &cmdrun.Fake{Reply: func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if c.Argv[0] == "tmux" {
+			switch c.Argv[1] {
+			case "list-panes":
+				var b strings.Builder
+				for id, p := range e.panes {
+					dead := "0"
+					if p.Dead {
+						dead = "1"
+					}
+					b.WriteString(id + "\t" + dead + "\t0\tasanamux-park\n")
+				}
+				return cmdrun.Result{Stdout: b.String()}, nil
+			case "new-window", "new-session":
+				return cmdrun.Result{Stdout: "%50\n"}, nil
+			}
+			return cmdrun.Result{}, nil
+		}
+		return e.replies[c.Argv[0]], nil
+	}}
+	cfg := config.Default()
+	cfg.Profiles = []config.Profile{profile}
+	cfg.Comment.Draft = []string{"save-draft", "{id}"}
+	cfg.Agent.Providers = map[string]config.Provider{"claude": {Command: []string{"claude"}}}
+	st := state.Store{Dir: t.TempDir()}
+	_, _ = st.Update(func(s *state.State) error {
+		s.Tickets = []state.Ticket{{ID: "42", Branch: "fix/42", Repo: t.TempDir(), Worktree: e.wt, Profile: "p", Chats: chats,
+			Steps: map[string]state.StepState{"fix": {Status: "done"}}}}
+		return nil
+	})
+	tm := tmux.Client{Run: e.run}
+	e.r = Runner{Cfg: cfg, Store: st, Tmux: tm, Run: e.run, Git: gitfacts.Git{Run: e.run}, Chats: chat.Starter{Cfg: cfg, Store: st, Tmux: tm, Run: e.run}}
+	return e
+}
+
+// done marks steps done.
+func (e *env) done(keys ...string) {
+	_, _ = e.r.Store.Update(func(s *state.State) error {
+		for _, k := range keys {
+			s.Ticket("42").Steps[k] = state.StepState{Status: "done"}
+		}
+		return nil
+	})
+}
+
+func (e *env) step(t *testing.T, key string) state.StepState {
+	t.Helper()
+	s, _ := e.r.Store.Load()
+	return s.Ticket("42").Steps[key]
+}
+
+func (e *env) calls(prefix string) []cmdrun.Cmd {
+	var out []cmdrun.Cmd
+	for _, c := range e.run.Recorded() {
+		if strings.HasPrefix(strings.Join(c.Argv, " "), prefix) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+var repos = []gitfacts.Repo{{Path: "/w", Rel: "."}, {Path: "/w/vendor/x", Rel: "vendor/x"}}
+
+func TestStepEnv(t *testing.T) {
+	got := StepEnv(state.Ticket{ID: "42", Branch: "b", Worktree: "/w"}, repos, []string{"xplat", "society"}, map[string]string{"ASANAMUX_TARGET": "next"})
+	want := []string{"ASANAMUX_TICKET_ID=42", "ASANAMUX_BRANCH=b", "ASANAMUX_WORKTREE=/w", "ASANAMUX_REPOS=/w\n/w/vendor/x", "ASANAMUX_LABELS=xplat, society", "ASANAMUX_TARGET=next"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestAgentPastesToLiveFixChat(t *testing.T) {
+	e := setup(t, state.Chat{ID: "old", Kind: "fix", Pane: "%3"}, state.Chat{ID: "x", Kind: "explore", Pane: "%4"}, state.Chat{ID: "new", Kind: "fix", Pane: "%5"})
+	pane, err := e.r.Start(context.Background(), "42", "dev push", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := e.calls("tmux load-buffer")
+	if pane != "%5" || len(load) != 1 || cmdrun.StdinText(load[0]) != "/fuse-dev-push for " {
+		t.Fatalf("pane %q, load %v", pane, load)
+	}
+	if len(e.calls("tmux paste-buffer -p -d -b asanamux -t %5")) != 1 || len(e.calls("tmux send-keys -t %5 Enter")) != 1 {
+		t.Fatal("not pasted and sent to the newest fix chat")
+	}
+	if e.step(t, "dev push").Status != "running" {
+		t.Fatal("not running")
+	}
+}
+
+func TestAgentStartsChatWhenNone(t *testing.T) {
+	e := setup(t, state.Chat{ID: "dead", Kind: "fix", Pane: "%3"})
+	e.panes["%3"] = tmux.PaneInfo{Dead: true}
+	pane, err := e.r.Start(context.Background(), "42", "dev push", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pane != "%50" || len(e.calls("tmux load-buffer")) != 0 {
+		t.Fatalf("pane %q", pane)
+	}
+	s, _ := e.r.Store.Load()
+	chats := s.Ticket("42").Chats
+	b, _ := os.ReadFile(filepath.Join(e.r.Store.Dir, "tickets", "42", "chats", chats[1].ID, "prompt.md"))
+	if len(chats) != 2 || !strings.HasSuffix(string(b), "/fuse-dev-push for") {
+		t.Fatalf("%d chats, prompt %q", len(chats), b)
+	}
+}
+
+func TestAgentCheckCompletes(t *testing.T) {
+	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
+	_, _ = e.r.Start(context.Background(), "42", "dev push", "")
+	e.replies["check-dev"] = cmdrun.Result{ExitCode: 1}
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
+	if e.step(t, "dev push").Status != "running" {
+		t.Fatal("finished on a failing check")
+	}
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if n := len(e.calls("check-dev")); n != 1 {
+		t.Fatalf("check ran %d times; want only on checkAgents", n)
+	}
+	e.replies["check-dev"] = cmdrun.Result{}
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
+	if e.step(t, "dev push").Status != "done" {
+		t.Fatal("not done")
+	}
+	check := e.calls("check-dev")[1]
+	if check.Dir != e.wt || check.Argv[1] != "fix/42" || !slices.Contains(check.Env, "ASANAMUX_REPOS=/w\n/w/vendor/x") {
+		t.Fatalf("%+v", check)
+	}
+}
+
+func TestCommandPaneExit(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		want   state.StepState
+	}{{0, state.StepState{Status: "done"}}, {2, state.StepState{Status: "failed", Detail: "exit 2"}}} {
+		e := setup(t)
+		e.done("dev push")
+		pane, err := e.r.Start(context.Background(), "42", "lint", "")
+		if err != nil || pane != "%50" {
+			t.Fatal(pane, err)
+		}
+		respawn := e.calls("tmux respawn-pane")
+		if len(respawn) != 1 || !strings.HasSuffix(strings.Join(respawn[0].Argv, " "), "lint 42") {
+			t.Fatalf("%v", respawn)
+		}
+		e.panes["%50"] = tmux.PaneInfo{}
+		_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+		if e.step(t, "lint").Status != "running" {
+			t.Fatal("finished while running")
+		}
+		e.panes["%50"] = tmux.PaneInfo{Dead: true, ExitStatus: tc.status}
+		_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+		if got := e.step(t, "lint"); got.Status != tc.want.Status || got.Detail != tc.want.Detail {
+			t.Fatalf("status %d: %+v", tc.status, got)
+		}
+	}
+}
+
+func TestCommandPaneGone(t *testing.T) {
+	e := setup(t)
+	e.done("dev push")
+	_, _ = e.r.Start(context.Background(), "42", "lint", "")
+	_ = e.r.Poll(context.Background(), "42", map[string]tmux.PaneInfo{}, repos, false)
+	if got := e.step(t, "lint"); got.Status != "failed" || !strings.Contains(got.Detail, "closed") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestDraftSavesAndBadges(t *testing.T) {
+	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
+	e.done("dev push", "lint")
+	if _, err := e.r.Start(context.Background(), "42", "comment", ""); err != nil {
+		t.Fatal(err)
+	}
+	draft := filepath.Join(e.r.Store.Dir, "tickets", "42", "draft.md")
+	sent := cmdrun.StdinText(e.calls("tmux load-buffer")[0])
+	if !strings.Contains(sent, "This is a  change.") || !strings.Contains(sent, draft) {
+		t.Fatalf("prompt %q", sent)
+	}
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if len(e.calls("save-draft")) != 0 {
+		t.Fatal("saved before the agent wrote the file")
+	}
+	_ = os.WriteFile(draft, []byte("@PM on dev and branch!"), 0o600)
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	save := e.calls("save-draft")
+	if len(save) != 1 || cmdrun.StdinText(save[0]) != "@PM on dev and branch!" || save[0].Argv[1] != "42" {
+		t.Fatalf("%v", save)
+	}
+	s, _ := e.r.Store.Load()
+	if s.Ticket("42").Steps["comment"].Status != "done" || !s.Ticket("42").Draft {
+		t.Fatalf("%+v", s.Ticket("42"))
+	}
+	if _, err := os.Stat(draft); !os.IsNotExist(err) {
+		t.Fatal("draft file kept after saving")
+	}
+}
+
+func TestDraftCommandFails(t *testing.T) {
+	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
+	e.done("dev push", "lint")
+	_, _ = e.r.Start(context.Background(), "42", "comment", "")
+	draft := filepath.Join(e.r.Store.Dir, "tickets", "42", "draft.md")
+	_ = os.WriteFile(draft, []byte("text"), 0o600)
+	e.replies["save-draft"] = cmdrun.Result{ExitCode: 1, Stderr: "asanamate: draft: a draft already exists for 42\nmore"}
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	got := e.step(t, "comment")
+	if got.Status != "failed" || got.Detail != "asanamate: draft: a draft already exists for 42" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := os.Stat(draft); err != nil {
+		t.Fatal("draft file removed after a failed save")
+	}
+}
+
+func TestDraftStartClearsOldFile(t *testing.T) {
+	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
+	e.done("dev push", "lint")
+	dir, _ := e.r.Store.TicketDir("42")
+	_ = os.WriteFile(filepath.Join(dir, "draft.md"), []byte("stale"), 0o600)
+	_, _ = e.r.Start(context.Background(), "42", "comment", "")
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if len(e.calls("save-draft")) != 0 {
+		t.Fatal("saved a stale draft")
+	}
+}
+
+func TestAutoStepStarts(t *testing.T) {
+	e := setup(t)
+	_, _ = e.r.Store.Update(func(s *state.State) error {
+		s.Ticket("42").Steps = map[string]state.StepState{"fix": {Status: "done"}, "dev push": {Status: "done"}, "lint": {Status: "done"}, "comment": {Status: "skipped"}}
+		return nil
+	})
+	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if len(e.calls("tmux respawn-pane")) != 1 || e.step(t, "auto").Status != "running" {
+		t.Fatalf("auto step not started: %+v", e.step(t, "auto"))
+	}
+}
+
+func TestPromptPlaceholders(t *testing.T) {
+	got := expandText("A {labels} change on {branch} for {id}", state.Ticket{ID: "42", Branch: "b"}, []string{"xplat", "society"})
+	if got != "A xplat, society change on b for 42" {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestStartRejectsUnavailable(t *testing.T) {
+	e := setup(t)
+	if _, err := e.r.Start(context.Background(), "42", "comment", ""); err == nil {
+		t.Fatal("started a pending step")
+	}
+	if _, err := e.r.Start(context.Background(), "42", "nope", ""); err == nil {
+		t.Fatal("started an unknown step")
+	}
+}

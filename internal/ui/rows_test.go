@@ -27,7 +27,7 @@ func describe(rows []Row) string {
 	return strings.Join(parts, " ")
 }
 
-func steps(keys ...string) []workflow.StepView {
+func stepViews(keys ...string) []workflow.StepView {
 	var out []workflow.StepView
 	for _, k := range keys {
 		out = append(out, workflow.StepView{Key: k, Status: workflow.Pending})
@@ -43,9 +43,9 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 		{ID: "4", Archived: true},
 	}
 	views := map[string]workflow.View{
-		"1": {Group: workflow.Working, Steps: steps("fix")},
-		"2": {Group: workflow.DoneGroup, Steps: steps("fix")},
-		"3": {Group: workflow.NeedsYou, Steps: steps("fix", "review")},
+		"1": {Group: workflow.Working, Steps: stepViews("fix")},
+		"2": {Group: workflow.DoneGroup, Steps: stepViews("fix")},
+		"3": {Group: workflow.NeedsYou, Steps: stepViews("fix", "review")},
 		"4": {Group: workflow.NeedsYou},
 	}
 	got := describe(BuildRows(tickets, views, nil, nil))
@@ -57,7 +57,7 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 
 func TestBuildRowsCollapsed(t *testing.T) {
 	tickets := []state.Ticket{{ID: "1", Chats: []state.Chat{{ID: "c1"}}}, {ID: "2"}}
-	views := map[string]workflow.View{"1": {Group: workflow.Working, Steps: steps("fix")}, "2": {Group: workflow.DoneGroup, Steps: steps("fix")}}
+	views := map[string]workflow.View{"1": {Group: workflow.Working, Steps: stepViews("fix")}, "2": {Group: workflow.DoneGroup, Steps: stepViews("fix")}}
 	got := describe(BuildRows(tickets, views, map[string]bool{"1": false, "2": true}, nil))
 	if got != "#working T1 #done T2 Sfix" {
 		t.Fatal(got)

@@ -1,0 +1,306 @@
+// Package steps runs a profile's agent, command, draft, and merge request
+// steps, and checks running ones for completion.
+package steps
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/chat"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+)
+
+// Runner starts and checks steps.
+type Runner struct {
+	Cfg   config.Config
+	Store state.Store
+	Tmux  tmux.Client
+	Run   cmdrun.Runner
+	Git   gitfacts.Git
+	Chats chat.Starter
+}
+
+// StepEnv is the environment every step command gets.
+func StepEnv(t state.Ticket, repos []gitfacts.Repo, labels []string, extra map[string]string) []string {
+	paths := make([]string, len(repos))
+	for i, r := range repos {
+		paths[i] = r.Path
+	}
+	env := []string{"ASANAMUX_TICKET_ID=" + t.ID, "ASANAMUX_BRANCH=" + t.Branch, "ASANAMUX_WORKTREE=" + t.Worktree,
+		"ASANAMUX_REPOS=" + strings.Join(paths, "\n"), "ASANAMUX_LABELS=" + strings.Join(labels, ", ")}
+	keys := make([]string, 0, len(extra))
+	for k := range extra {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		env = append(env, k+"="+extra[k])
+	}
+	return env
+}
+
+// expandText fills a prompt's placeholders.
+func expandText(text string, t state.Ticket, labels []string) string {
+	return cmdrun.Expand([]string{text}, cmdrun.Vars{"id": t.ID, "branch": t.Branch, "labels": strings.Join(labels, ", ")})[0]
+}
+
+// ticket loads a ticket with its profile, touched repos, and labels.
+type ticket struct {
+	t      state.Ticket
+	p      config.Profile
+	repos  []gitfacts.Repo
+	labels []string
+}
+
+func (r Runner) load(ctx context.Context, id string) (ticket, error) {
+	s, err := r.Store.Load()
+	if err != nil {
+		return ticket{}, err
+	}
+	t := s.Ticket(id)
+	if t == nil {
+		return ticket{}, fmt.Errorf("no ticket %s", id)
+	}
+	p, ok := r.Cfg.Profile(t.Profile)
+	if !ok {
+		return ticket{}, fmt.Errorf("ticket %s uses profile %q, which the config no longer has", id, t.Profile)
+	}
+	tk := ticket{t: *t, p: p}
+	if t.Worktree != "" && t.Branch != "" {
+		if tk.repos, err = r.Git.Touched(ctx, t.Worktree, t.Branch, p.Base, p.Repos); err != nil {
+			return tk, err
+		}
+	}
+	tk.labels = workflow.Labels(p, tk.repos)
+	return tk, nil
+}
+
+func (r Runner) draftFile(id string) (string, error) {
+	dir, err := r.Store.TicketDir(id)
+	return filepath.Join(dir, "draft.md"), err
+}
+
+func (r Runner) setStep(id, key string, s state.StepState, also func(*state.Ticket)) error {
+	_, err := r.Store.Update(func(st *state.State) error {
+		t := st.Ticket(id)
+		if t == nil {
+			return nil
+		}
+		if t.Steps == nil {
+			t.Steps = map[string]state.StepState{}
+		}
+		t.Steps[key] = s
+		if also != nil {
+			also(t)
+		}
+		return nil
+	})
+	return err
+}
+
+// Start runs one available (or failed) step and returns the pane to show,
+// if any. target is the merge request target for mr steps.
+func (r Runner) Start(ctx context.Context, ticketID, stepKey, target string) (string, error) {
+	tk, err := r.load(ctx, ticketID)
+	if err != nil {
+		return "", err
+	}
+	v := workflow.Evaluate(tk.p, tk.t, workflow.Facts{Repos: tk.repos})
+	i := slices.IndexFunc(v.Steps, func(s workflow.StepView) bool { return s.Key == stepKey })
+	if i < 0 {
+		return "", fmt.Errorf("no step %q", stepKey)
+	}
+	if st := v.Steps[i].Status; st != workflow.Available && st != workflow.Failed {
+		return "", fmt.Errorf("%s is %s", stepKey, st)
+	}
+	return r.start(ctx, tk, tk.p.Steps[i], target)
+}
+
+func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target string) (string, error) {
+	running := state.StepState{Status: state.StatusRunning}
+	switch s.Type {
+	case config.StepAgent:
+		pane, err := r.sendToChat(ctx, tk, expandText(s.Prompt, tk.t, tk.labels))
+		if err != nil {
+			return "", err
+		}
+		return pane, r.setStep(tk.t.ID, s.Key(), running, nil)
+	case config.StepDraft:
+		file, err := r.draftFile(tk.t.ID)
+		if err != nil {
+			return "", err
+		}
+		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		prompt := expandText(s.Prompt, tk.t, tk.labels) +
+			"\n\nSave the comment as Markdown to " + file + " and do not post it anywhere."
+		pane, err := r.sendToChat(ctx, tk, prompt)
+		if err != nil {
+			return "", err
+		}
+		return pane, r.setStep(tk.t.ID, s.Key(), running, nil)
+	case config.StepCommand:
+		dir := tk.t.Worktree
+		if dir == "" {
+			dir = tk.t.Repo
+		}
+		env := map[string]string{}
+		for _, kv := range StepEnv(tk.t, tk.repos, tk.labels, nil) {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+		vars := cmdrun.Vars{"id": tk.t.ID, "branch": tk.t.Branch, "repo": tk.t.Repo, "path": dir}
+		pane, err := r.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: cmdrun.Expand(s.Run, vars)})
+		if err != nil {
+			return "", err
+		}
+		running.Pane = pane
+		return pane, r.setStep(tk.t.ID, s.Key(), running, nil)
+	case config.StepMR:
+		return "", r.mr(ctx, tk, s, target)
+	}
+	return "", fmt.Errorf("%s steps are marked done by hand", s.Type)
+}
+
+// sendToChat sends a prompt to the newest live fix chat and presses Enter;
+// with none, it starts a fix chat with the prompt.
+func (r Runner) sendToChat(ctx context.Context, tk ticket, prompt string) (string, error) {
+	panes, err := r.Tmux.Panes(ctx)
+	if err != nil {
+		return "", err
+	}
+	for i := len(tk.t.Chats) - 1; i >= 0; i-- {
+		c := tk.t.Chats[i]
+		if info, ok := panes[c.Pane]; c.Kind == state.KindFix && ok && !info.Dead {
+			return c.Pane, r.Tmux.Paste(ctx, c.Pane, prompt, true)
+		}
+	}
+	s, _ := r.Store.Load()
+	provider := s.LastProvider
+	if _, ok := r.Cfg.Agent.Providers[provider]; !ok {
+		names := make([]string, 0, len(r.Cfg.Agent.Providers))
+		for n := range r.Cfg.Agent.Providers {
+			names = append(names, n)
+		}
+		slices.Sort(names)
+		if len(names) == 0 {
+			return "", errors.New("no running fix chat, and no agent provider configured to start one")
+		}
+		provider = names[0]
+	}
+	c, err := r.Chats.Start(ctx, chat.StartRequest{TicketID: tk.t.ID, Kind: state.KindFix, Provider: provider, StepPrompt: prompt})
+	return c.Pane, err
+}
+
+// Poll finishes running steps whose work is done and starts auto steps.
+// Agent checks run only when checkAgents, since they may fetch.
+func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux.PaneInfo, repos []gitfacts.Repo, checkAgents bool) error {
+	s, err := r.Store.Load()
+	if err != nil {
+		return err
+	}
+	t := s.Ticket(ticketID)
+	if t == nil || t.Archived {
+		return nil
+	}
+	p, ok := r.Cfg.Profile(t.Profile)
+	if !ok {
+		return nil
+	}
+	labels := workflow.Labels(p, repos)
+	var errs []error
+	for _, step := range p.Steps {
+		cur := t.Steps[step.Key()]
+		if cur.Status != state.StatusRunning {
+			continue
+		}
+		next, also, err := r.check(ctx, *t, step, cur, panes, repos, labels, checkAgents)
+		errs = append(errs, err)
+		if next != cur {
+			errs = append(errs, r.setStep(t.ID, step.Key(), next, also))
+		}
+	}
+	if s, err = r.Store.Load(); err == nil {
+		if t = s.Ticket(ticketID); t != nil {
+			v := workflow.Evaluate(p, *t, workflow.Facts{Repos: repos})
+			for i, step := range p.Steps {
+				if step.Auto && v.Steps[i].Status == workflow.Available {
+					target := ""
+					if len(step.Targets) > 0 {
+						target = step.Targets[0]
+					}
+					_, err := r.start(ctx, ticket{t: *t, p: p, repos: repos, labels: labels}, step, target)
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur state.StepState, panes map[string]tmux.PaneInfo,
+	repos []gitfacts.Repo, labels []string, checkAgents bool) (state.StepState, func(*state.Ticket), error) {
+	done := state.StepState{Status: state.StatusDone}
+	switch s.Type {
+	case config.StepAgent:
+		if !checkAgents {
+			return cur, nil, nil
+		}
+		cctx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		res, err := r.Run.Run(cctx, cmdrun.Cmd{Argv: cmdrun.Expand(s.Check, cmdrun.Vars{"id": t.ID, "branch": t.Branch, "repo": t.Repo}),
+			Dir: t.Worktree, Env: StepEnv(t, repos, labels, nil)})
+		if err == nil && res.ExitCode == 0 {
+			return done, nil, nil
+		}
+		return cur, nil, nil
+	case config.StepCommand:
+		info, ok := panes[cur.Pane]
+		switch {
+		case !ok:
+			return state.StepState{Status: state.StatusFailed, Detail: "pane closed before it finished"}, nil, nil
+		case !info.Dead:
+			return cur, nil, nil
+		case info.ExitStatus == 0:
+			return done, nil, nil
+		}
+		return state.StepState{Status: state.StatusFailed, Detail: fmt.Sprintf("exit %d", info.ExitStatus), Pane: cur.Pane}, nil, nil
+	case config.StepDraft:
+		file, err := r.draftFile(t.ID)
+		if err != nil {
+			return cur, nil, err
+		}
+		b, err := os.ReadFile(file)
+		if err != nil || len(bytes.TrimSpace(b)) == 0 {
+			return cur, nil, nil
+		}
+		res, err := r.Run.Run(ctx, cmdrun.Cmd{Argv: cmdrun.Expand(r.Cfg.Comment.Draft, cmdrun.Vars{"id": t.ID}), Dir: t.Repo, Stdin: bytes.NewReader(b)})
+		if err == nil && res.ExitCode != 0 {
+			err = errors.New(strings.SplitN(strings.TrimSpace(res.Stderr), "\n", 2)[0])
+		}
+		if err != nil {
+			return state.StepState{Status: state.StatusFailed, Detail: err.Error()}, nil, nil
+		}
+		_ = os.Remove(file)
+		return done, func(t *state.Ticket) { t.Draft = true }, nil
+	}
+	return cur, nil, nil
+}
+
+// mr is implemented with the merge request step.
+func (r Runner) mr(context.Context, ticket, config.Step, string) error {
+	return errors.New("merge request steps are not supported yet")
+}

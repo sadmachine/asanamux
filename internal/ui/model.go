@@ -178,7 +178,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 	case snapshotMsg:
 		m.apply(msg)
-		return m, tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{} })
+		return m, tea.Batch(tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{} }), m.pollSteps(msg.slow))
+	case pollMsg:
+		m.fail(msg.err)
+	case stepStartedMsg:
+		return m, m.stepStarted(msg)
 	case tickMsg:
 		return m, m.refresh()
 	case chatStartedMsg:
@@ -231,6 +235,18 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "review", "reviewed", "next_commit", "prev_commit", "note":
 		return m.reviewKey(m.action(k))
+	case "next":
+		if r, ok := m.selected(); ok {
+			return m.nextStep(r.TicketID)
+		}
+	case "mark":
+		if r, ok := m.selected(); ok && r.Kind == StepRow {
+			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey})
+		}
+	case "dismiss":
+		if r, ok := m.selected(); ok {
+			m.dismissDraft(r.TicketID)
+		}
 	case "archive":
 		if r, ok := m.selected(); ok {
 			m.archive(r.TicketID)
@@ -283,6 +299,11 @@ func (m *Model) show(r Row) tea.Cmd {
 	if r.Kind == CommitRow {
 		m.openCommit(r.TicketID, r.SHA)
 		return nil
+	}
+	if r.Kind == StepRow {
+		if cmd, handled := m.showStep(r); handled {
+			return cmd
+		}
 	}
 	target := ""
 	if r.Kind == ChatRow {
@@ -396,7 +417,7 @@ func (m *Model) View() tea.View {
 	for i := end - start; i < room; i++ {
 		b.WriteString("\n")
 	}
-	foot := muted.Render(" enter show  c chat  r review  A archive")
+	foot := muted.Render(" enter show  c chat  n next  x mark  A archive")
 	if r, ok := m.selected(); ok && r.Kind == CommitRow {
 		foot = muted.Render(" space reviewed  N note  ]/[ commit")
 	}
