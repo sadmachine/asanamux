@@ -1,0 +1,137 @@
+// Package gitfacts reads what a ticket's branch holds across the ticket
+// worktree and the nested repos a profile lists.
+package gitfacts
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+)
+
+// Commit is one commit on a ticket branch.
+type Commit struct{ SHA, Subject string }
+
+// Repo is a repo the ticket branch has commits in. Rel is its path relative
+// to the worktree ("." for the worktree itself).
+type Repo struct {
+	Path, Rel string
+	Commits   []Commit
+	Unpushed  int
+	Clean     bool
+}
+
+// Git reads facts by running git.
+type Git struct{ Run cmdrun.Runner }
+
+func (g Git) git(ctx context.Context, repo string, args ...string) (cmdrun.Result, error) {
+	return g.Run.Run(ctx, cmdrun.Cmd{Argv: append([]string{"git", "-C", repo}, args...), Env: []string{"GIT_TERMINAL_PROMPT=0"}})
+}
+
+func (g Git) out(ctx context.Context, repo string, args ...string) (string, error) {
+	r, err := g.git(ctx, repo, args...)
+	if err != nil {
+		return "", err
+	}
+	if r.ExitCode != 0 {
+		return "", fmt.Errorf("git %s in %s: %s", args[0], repo, strings.TrimSpace(r.Stderr))
+	}
+	return r.Stdout, nil
+}
+
+func (g Git) hasRef(ctx context.Context, repo, ref string) bool {
+	r, err := g.git(ctx, repo, "rev-parse", "--verify", "--quiet", ref)
+	return err == nil && r.ExitCode == 0
+}
+
+// Candidates returns the worktree and every repo the patterns match under
+// it, in that order, skipping paths that are not git checkouts.
+func (g Git) Candidates(worktree string, repos []string) []string {
+	out := []string{worktree}
+	seen := map[string]bool{worktree: true}
+	for _, pattern := range repos {
+		matches, _ := filepath.Glob(filepath.Join(worktree, pattern))
+		for _, m := range matches {
+			if _, err := os.Stat(filepath.Join(m, ".git")); err != nil || seen[m] {
+				continue
+			}
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// Touched returns each candidate repo where branch has commits ahead of base
+// (default origin/HEAD), oldest commit first.
+func (g Git) Touched(ctx context.Context, worktree, branch, base string, repos []string) ([]Repo, error) {
+	if base == "" {
+		base = "origin/HEAD"
+	}
+	local := "refs/heads/" + branch
+	var out []Repo
+	for _, path := range g.Candidates(worktree, repos) {
+		if !g.hasRef(ctx, path, local) {
+			continue
+		}
+		log, err := g.out(ctx, path, "log", "--reverse", "--format=%H%x09%s", base+".."+local, "--")
+		if err != nil {
+			return out, err
+		}
+		var commits []Commit
+		for _, line := range strings.Split(strings.TrimSpace(log), "\n") {
+			sha, subject, ok := strings.Cut(line, "\t")
+			if ok {
+				commits = append(commits, Commit{SHA: sha, Subject: subject})
+			}
+		}
+		if len(commits) == 0 {
+			continue
+		}
+		rel, _ := filepath.Rel(worktree, path)
+		repo := Repo{Path: path, Rel: filepath.ToSlash(rel), Commits: commits, Unpushed: len(commits)}
+		if remote := "refs/remotes/origin/" + branch; g.hasRef(ctx, path, remote) {
+			n, err := g.out(ctx, path, "rev-list", "--count", remote+".."+local)
+			if err != nil {
+				return out, err
+			}
+			repo.Unpushed, _ = strconv.Atoi(strings.TrimSpace(n))
+		}
+		if repo.Clean, err = g.Clean(ctx, path); err != nil {
+			return out, err
+		}
+		out = append(out, repo)
+	}
+	return out, nil
+}
+
+// Clean reports whether repo has no changes, untracked files included.
+func (g Git) Clean(ctx context.Context, repo string) (bool, error) {
+	s, err := g.out(ctx, repo, "status", "--porcelain")
+	return strings.TrimSpace(s) == "", err
+}
+
+// Fetch updates repo's origin remote-tracking refs.
+func (g Git) Fetch(ctx context.Context, repo string) error {
+	_, err := g.out(ctx, repo, "fetch", "-q", "origin")
+	return err
+}
+
+// Merged reports whether branch is contained in into.
+func (g Git) Merged(ctx context.Context, repo, branch, into string) (bool, error) {
+	r, err := g.git(ctx, repo, "merge-base", "--is-ancestor", "refs/heads/"+branch, into)
+	if err != nil {
+		return false, err
+	}
+	switch r.ExitCode {
+	case 0:
+		return true, nil
+	case 1:
+		return false, nil
+	}
+	return false, fmt.Errorf("git merge-base in %s: %s", repo, strings.TrimSpace(r.Stderr))
+}
