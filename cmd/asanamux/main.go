@@ -22,6 +22,7 @@ const usage = `usage:
   asanamux add --id <id> --title <title> --repo <path> [--url <url>]
                [--branch <branch>] [--context-file <markdown>]
                                                    hand a ticket to asanamux, or update it
+  asanamux ui                                      run the sidebar (used by the asanamux session)
   asanamux summary [<id>]                          show a ticket summary (used by the work pane)
   asanamux version                                 print the version
 `
@@ -43,13 +44,15 @@ func run(args []string) int {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
-	case "", "add", "summary":
+	case "", "add", "summary", "ui":
 		err = withDeps(func(cfg config.Config, st state.Store) error {
 			switch name {
 			case "add":
 				return runAdd(ctx, args[1:], st, cfg, cmdrun.Exec{}, os.Stdout)
 			case "summary":
 				return runSummary(ctx, args[1:], st, cfg)
+			case "ui":
+				return runUI(cfg, st)
 			}
 			self, err := os.Executable()
 			if err != nil {

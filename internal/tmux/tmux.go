@@ -232,3 +232,12 @@ func (c Client) Attach(ctx context.Context, name string) error {
 	}
 	return syscall.Exec(bin, append(c.base(), "attach-session", "-t", "="+name), os.Environ())
 }
+
+// WindowPanes lists the panes in the window holding target.
+func (c Client) WindowPanes(ctx context.Context, target string) ([]string, error) {
+	out, err := c.tmux(ctx, nil, "list-panes", "-t", target, "-F", "#{pane_id}")
+	if err != nil {
+		return nil, err
+	}
+	return strings.Fields(out), nil
+}

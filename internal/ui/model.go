@@ -1,0 +1,475 @@
+// Package ui is the asanamux sidebar: the ticket list, its chats and steps,
+// and the keys that swap their panes into the work pane.
+package ui
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+)
+
+// Deps are the sidebar's collaborators.
+type Deps struct {
+	Cfg         config.Config
+	Store       state.Store
+	Tmux        tmux.Client
+	Run         cmdrun.Runner
+	Git         gitfacts.Git
+	Self        string // the asanamux executable
+	SidebarPane string // $TMUX_PANE of the sidebar
+	Now         func() time.Time
+}
+
+func (d Deps) profile(t state.Ticket) config.Profile {
+	if p, ok := d.Cfg.Profile(t.Profile); ok {
+		return p
+	}
+	return config.Default().Profiles[0]
+}
+
+// Model is the sidebar's Bubble Tea model.
+type Model struct {
+	deps     Deps
+	st       state.State
+	views    map[string]workflow.View
+	repos    map[string][]gitfacts.Repo
+	agents   map[string]agentsrc.Row
+	prs      []prs.PR
+	panes    map[string]tmux.PaneInfo
+	rows     []Row
+	cursor   int
+	expanded map[string]bool
+	shown    string            // pane in the work slot
+	summary  map[string]string // ticket ID -> parked summary pane
+	status   string
+	lastSlow time.Time
+	width    int
+	height   int
+}
+
+type tickMsg struct{}
+
+type workPaneMsg struct{ pane string }
+
+// New returns a sidebar model; Init starts its refresh loop.
+func New(d Deps) *Model {
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Model{deps: d, views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{},
+		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40}
+}
+
+// Init finds the work pane and starts refreshing.
+func (m *Model) Init() tea.Cmd {
+	d := m.deps
+	findWork := func() tea.Msg {
+		panes, _ := d.Tmux.WindowPanes(context.Background(), d.SidebarPane)
+		for _, p := range panes {
+			if p != d.SidebarPane {
+				return workPaneMsg{p}
+			}
+		}
+		return workPaneMsg{}
+	}
+	return tea.Batch(findWork, m.refresh())
+}
+
+func (m *Model) refresh() tea.Cmd {
+	d, prev := m.deps, m.prs
+	slow := d.Now().Sub(m.lastSlow) >= slowRefresh
+	if slow {
+		m.lastSlow = d.Now()
+	}
+	return func() tea.Msg { return d.snapshot(context.Background(), slow, prev) }
+}
+
+// apply takes in a refresh's results and rebuilds the rows, keeping the
+// cursor on the same row.
+func (m *Model) apply(s snapshotMsg) {
+	m.st, m.repos, m.agents, m.prs = s.state, s.repos, s.agents, s.prs
+	if s.panes != nil {
+		m.panes = s.panes
+	}
+	if len(s.errs) > 0 {
+		m.status = s.errs[0]
+	}
+	for _, t := range m.st.Tickets {
+		m.views[t.ID] = workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: s.repos[t.ID], PRs: s.prs, Agents: s.agents})
+	}
+	m.rebuild()
+}
+
+func (m *Model) rebuild() {
+	var cur Row
+	if m.cursor < len(m.rows) {
+		cur = m.rows[m.cursor]
+	}
+	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded)
+	m.cursor = 0
+	for i, r := range m.rows {
+		if r.same(cur) {
+			m.cursor = i
+			return
+		}
+	}
+	m.move(0)
+}
+
+// move steps the cursor one row up (-1) or down (1), skipping group
+// headers; 0 moves it off a header onto the nearest row.
+func (m *Model) move(delta int) {
+	ok := func(i int) bool { return i >= 0 && i < len(m.rows) && m.rows[i].Kind != GroupHeader }
+	if delta == 0 {
+		for i := m.cursor; i < len(m.rows); i++ {
+			if ok(i) {
+				m.cursor = i
+				return
+			}
+		}
+		for i := min(m.cursor, len(m.rows)-1); i >= 0; i-- {
+			if ok(i) {
+				m.cursor = i
+				return
+			}
+		}
+		return
+	}
+	for i := m.cursor + delta; i >= 0 && i < len(m.rows); i += delta {
+		if ok(i) {
+			m.cursor = i
+			return
+		}
+	}
+}
+
+// Update handles keys, refresh results, and the refresh timer.
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+	case workPaneMsg:
+		if msg.pane != "" {
+			m.shown = msg.pane
+		}
+	case snapshotMsg:
+		m.apply(msg)
+		return m, tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{} })
+	case tickMsg:
+		return m, m.refresh()
+	case tea.KeyPressMsg:
+		return m, m.key(msg.String())
+	}
+	return m, nil
+}
+
+// action returns the configured action bound to key.
+func (m *Model) action(key string) string {
+	for name, keys := range m.deps.Cfg.Keys {
+		if slices.Contains(keys, key) {
+			return name
+		}
+	}
+	return ""
+}
+
+func (m *Model) key(k string) tea.Cmd {
+	switch k {
+	case "up", "k":
+		m.move(-1)
+		return nil
+	case "down", "j":
+		m.move(1)
+		return nil
+	case "left", "h", "right", "l":
+		if r, ok := m.selected(); ok {
+			m.expanded[r.TicketID] = k == "right" || k == "l"
+			m.rebuild()
+		}
+		return nil
+	case "ctrl+c":
+		return tea.Quit
+	}
+	m.status = ""
+	switch m.action(k) {
+	case "show":
+		if r, ok := m.selected(); ok {
+			m.show(r)
+		}
+	case "archive":
+		if r, ok := m.selected(); ok {
+			m.archive(r.TicketID)
+		}
+	case "quit":
+		m.fail(m.deps.Tmux.Detach(context.Background()))
+	}
+	return nil
+}
+
+func (m *Model) selected() (Row, bool) {
+	if m.cursor < len(m.rows) && m.rows[m.cursor].Kind != GroupHeader {
+		return m.rows[m.cursor], true
+	}
+	return Row{}, false
+}
+
+func (m *Model) fail(err error) bool {
+	if err != nil {
+		m.status = err.Error()
+		return true
+	}
+	return false
+}
+
+func (m *Model) ticket(id string) *state.Ticket { return m.st.Ticket(id) }
+
+func (m *Model) chat(t *state.Ticket, id string) *state.Chat {
+	for i := range t.Chats {
+		if t.Chats[i].ID == id {
+			return &t.Chats[i]
+		}
+	}
+	return nil
+}
+
+func (m *Model) alive(pane string) bool {
+	info, ok := m.panes[pane]
+	return pane != "" && ok && !info.Dead
+}
+
+// show swaps the row's pane into the work slot: a live chat's own pane, else
+// the ticket's summary pane.
+func (m *Model) show(r Row) {
+	t := m.ticket(r.TicketID)
+	if t == nil {
+		return
+	}
+	target := ""
+	if r.Kind == ChatRow {
+		if c := m.chat(t, r.ChatID); c != nil && m.alive(c.Pane) {
+			target = c.Pane
+		}
+	}
+	if target == "" {
+		target = m.summaryPane(t.ID)
+	}
+	if target != "" {
+		m.display(target)
+	}
+}
+
+func (m *Model) summaryPane(id string) string {
+	if p := m.summary[id]; m.alive(p) {
+		return p
+	}
+	home := ""
+	if t := m.ticket(id); t != nil {
+		home = t.Repo
+	}
+	p, err := m.deps.Tmux.NewParkedPane(context.Background(), tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
+	if m.fail(err) {
+		return ""
+	}
+	m.summary[id] = p
+	m.panes[p] = tmux.PaneInfo{Session: tmux.Park}
+	return p
+}
+
+// display swaps pane into the work slot, recreating the slot when its pane
+// is gone (tmux restarted, or the pane was killed).
+func (m *Model) display(pane string) {
+	if pane == m.shown {
+		return
+	}
+	ctx := context.Background()
+	if _, ok := m.panes[m.shown]; !ok || m.shown == "" {
+		slot, err := m.deps.Tmux.Split(ctx, m.deps.SidebarPane, m.deps.Cfg.Sidebar.Width, tmux.PaneSpec{Argv: []string{m.deps.Self, "summary"}})
+		if m.fail(err) {
+			return
+		}
+		m.shown = slot
+		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main}
+	}
+	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
+		return
+	}
+	m.shown = pane
+}
+
+func (m *Model) archive(id string) {
+	_, err := m.deps.Store.Update(func(s *state.State) error {
+		if t := s.Ticket(id); t != nil {
+			t.Archived = true
+		}
+		return nil
+	})
+	if m.fail(err) {
+		return
+	}
+	if t := m.ticket(id); t != nil {
+		t.Archived = true
+		m.status = "archived " + id
+	}
+	m.rebuild()
+}
+
+// View renders the sidebar.
+func (m *Model) View() tea.View {
+	var b strings.Builder
+	active := 0
+	for _, t := range m.st.Tickets {
+		if !t.Archived {
+			active++
+		}
+	}
+	head := accent.Render(" asanamux")
+	b.WriteString(head + muted.Render(fmt.Sprintf("%*s", max(0, m.width-10), fmt.Sprintf("%d active", active))) + "\n\n")
+	lines := make([]string, 0, len(m.rows))
+	for i, r := range m.rows {
+		line := m.renderRow(r)
+		if i == m.cursor && r.Kind != GroupHeader {
+			line = selected.Render(pad(stripTo(line, m.width), m.width))
+		}
+		lines = append(lines, line)
+	}
+	room := max(1, m.height-4)
+	start := 0
+	if m.cursor >= room {
+		start = m.cursor - room + 1
+	}
+	end := min(len(lines), start+room)
+	b.WriteString(strings.Join(lines[start:end], "\n"))
+	for i := end - start; i < room; i++ {
+		b.WriteString("\n")
+	}
+	foot := muted.Render(" enter show  A archive  q detach")
+	if m.status != "" {
+		foot = warn.Render(" " + truncate(m.status, m.width-1))
+	}
+	b.WriteString("\n" + foot)
+	v := tea.NewView(b.String())
+	v.AltScreen = true
+	return v
+}
+
+func (m *Model) renderRow(r Row) string {
+	switch r.Kind {
+	case GroupHeader:
+		style := map[string]func(...string) string{"needs you": warn.Render, "working": working.Render, "done": okStyle.Render}[r.Text]
+		return style(" ── " + r.Text + " " + strings.Repeat("─", max(0, m.width-len(r.Text)-6)))
+	case TicketRow:
+		t := m.ticket(r.TicketID)
+		arrow := "▾"
+		if open, ok := m.expanded[r.TicketID]; ok && !open || !ok && m.views[r.TicketID].Group == workflow.DoneGroup {
+			arrow = "▸"
+		}
+		badge := ""
+		v := m.views[r.TicketID]
+		switch {
+		case t.Draft:
+			badge = viewing.Render(" ✎ draft")
+		case len(v.Reasons) > 0:
+			badge = errStyle.Render(" ! " + v.Reasons[0])
+		case len(v.Labels) > 0:
+			badge = muted.Render(" " + strings.Join(v.Labels, " + "))
+		}
+		return " " + muted.Render(arrow+" "+t.ID) + " " + truncate(t.Title, m.width-len(t.ID)-6) + badge
+	case ChatRow:
+		t := m.ticket(r.TicketID)
+		c := m.chat(t, r.ChatID)
+		marker, text, style := m.chatStatus(*c)
+		return "     " + style(marker) + " " + fmt.Sprintf("%-9s ", c.Kind) + style(text)
+	case StepRow:
+		for _, s := range m.views[r.TicketID].Steps {
+			if s.Key == r.StepKey {
+				return m.renderStep(s)
+			}
+		}
+	}
+	return ""
+}
+
+func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
+	if !m.alive(c.Pane) {
+		if c.SessionID != "" && len(m.deps.Cfg.Agent.Providers[c.Provider].Resume) > 0 {
+			return "○", "stopped · resumable", warn.Render
+		}
+		return "○", "ended", muted.Render
+	}
+	switch s := m.agents[c.ID].State; s {
+	case agentsrc.Working:
+		return "◐", s, working.Render
+	case agentsrc.Waiting, agentsrc.Idle, agentsrc.Completed:
+		return "◆", s, warn.Render
+	}
+	return "◐", "running", muted.Render
+}
+
+func (m *Model) renderStep(s workflow.StepView) string {
+	marker, style := "○", muted.Render
+	switch s.Status {
+	case workflow.Done:
+		marker, style = "✓", okStyle.Render
+	case workflow.Available:
+		marker, style = "○", func(v ...string) string { return strings.Join(v, "") }
+	case workflow.Running:
+		marker, style = "◐", working.Render
+	case workflow.Failed:
+		marker, style = "✗", errStyle.Render
+	case workflow.Skipped:
+		marker = "–"
+	}
+	text := s.Key
+	if s.Detail != "" {
+		text += "  " + s.Detail
+	}
+	return "     " + style(marker+" "+text)
+}
+
+func truncate(s string, n int) string {
+	r := []rune(s)
+	if n <= 0 {
+		return ""
+	}
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:max(0, n-1)]) + "…"
+}
+
+// stripTo removes styling so a selected row renders in one style.
+func stripTo(s string, n int) string {
+	var b strings.Builder
+	inEsc := false
+	for _, r := range s {
+		switch {
+		case r == '\x1b':
+			inEsc = true
+		case inEsc && (r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'):
+			inEsc = false
+		case !inEsc:
+			b.WriteRune(r)
+		}
+	}
+	return truncate(b.String(), n)
+}
+
+func pad(s string, n int) string {
+	if l := len([]rune(s)); l < n {
+		return s + strings.Repeat(" ", n-l)
+	}
+	return s
+}

@@ -149,3 +149,14 @@ func TestZoomOnlyWhenDifferent(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestWindowPanes(t *testing.T) {
+	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) { return cmdrun.Result{Stdout: "%1\n%2\n"}, nil }}
+	got, err := (Client{Run: f}).WindowPanes(context.Background(), "%1")
+	if err != nil || strings.Join(got, ",") != "%1,%2" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if argv(f.Recorded()[0]) != "tmux list-panes -t %1 -F #{pane_id}" {
+		t.Fatal(argv(f.Recorded()[0]))
+	}
+}

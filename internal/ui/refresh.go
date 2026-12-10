@@ -1,0 +1,145 @@
+package ui
+
+import (
+	"context"
+	"strings"
+	"time"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+)
+
+// Refresh intervals: facts every fast tick, provider lookups every slow one.
+const (
+	fastRefresh = 5 * time.Second
+	slowRefresh = time.Minute
+)
+
+// snapshotMsg is everything one refresh read.
+type snapshotMsg struct {
+	state  state.State
+	panes  map[string]tmux.PaneInfo
+	repos  map[string][]gitfacts.Repo
+	agents map[string]agentsrc.Row // by chat ID
+	prs    []prs.PR
+	slow   bool
+	errs   []string
+}
+
+// snapshot reads state, panes, agents, and git facts; when slow it also asks
+// merge request providers and clears drafts that are no longer waiting.
+func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapshotMsg {
+	msg := snapshotMsg{repos: map[string][]gitfacts.Repo{}, agents: map[string]agentsrc.Row{}, prs: prevPRs, slow: slow}
+	fail := func(what string, err error) {
+		if err != nil {
+			msg.errs = append(msg.errs, what+": "+err.Error())
+		}
+	}
+	var err error
+	if slow {
+		fail("drafts", d.clearPostedDrafts(ctx))
+	}
+	msg.state, err = d.Store.Load()
+	fail("state", err)
+	msg.panes, err = d.Tmux.Panes(ctx)
+	fail("tmux", err)
+	var rows []agentsrc.Row
+	if len(d.Cfg.Agents.Command) > 0 {
+		actx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		r, err := d.Run.Run(actx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Agents.Command, nil)})
+		cancel()
+		if err == nil && r.ExitCode == 0 {
+			rows = agentsrc.Parse(r.Stdout, d.Cfg.Agents.States)
+		}
+	}
+	var refs []prs.TicketRef
+	for _, t := range msg.state.Tickets {
+		if t.Archived {
+			continue
+		}
+		for id, row := range agentsrc.Match(t.Chats, rows) {
+			msg.agents[id] = row
+		}
+		if t.Worktree == "" || t.Branch == "" {
+			continue
+		}
+		p := d.profile(t)
+		repos, err := d.Git.Touched(ctx, t.Worktree, t.Branch, p.Base, p.Repos)
+		fail(t.ID, err)
+		msg.repos[t.ID] = repos
+		ref := prs.TicketRef{GID: t.ID, URL: t.URL, Branch: t.Branch}
+		for _, r := range repos {
+			ref.Repos = append(ref.Repos, prs.RepoRef{Path: r.Path, Remotes: d.remotes(ctx, r.Path)})
+		}
+		if len(ref.Repos) > 0 {
+			refs = append(refs, ref)
+		}
+	}
+	if slow && len(d.Cfg.PullRequests.Commands) > 0 {
+		found, err := prs.Lookup(ctx, d.Run, d.Cfg.PullRequests.Commands, refs)
+		fail("merge requests", err)
+		if found != nil || err == nil {
+			msg.prs = found
+		}
+	}
+	return msg
+}
+
+// clearPostedDrafts asks comment.draft_exists about each waiting draft and
+// clears the badge of those that are gone.
+func (d Deps) clearPostedDrafts(ctx context.Context) error {
+	if len(d.Cfg.Comment.DraftExists) == 0 {
+		return nil
+	}
+	s, err := d.Store.Load()
+	if err != nil {
+		return err
+	}
+	gone := map[string]bool{}
+	for _, t := range s.Tickets {
+		if !t.Draft || t.Archived {
+			continue
+		}
+		r, err := d.Run.Run(ctx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Comment.DraftExists, cmdrun.Vars{"id": t.ID})})
+		if err == nil && r.ExitCode == 1 {
+			gone[t.ID] = true
+		}
+	}
+	if len(gone) == 0 {
+		return nil
+	}
+	_, err = d.Store.Update(func(s *state.State) error {
+		for i := range s.Tickets {
+			if gone[s.Tickets[i].ID] {
+				s.Tickets[i].Draft = false
+			}
+		}
+		return nil
+	})
+	return err
+}
+
+// remotes lists a repo's fetch remotes, origin first.
+func (d Deps) remotes(ctx context.Context, repo string) []prs.Remote {
+	r, err := d.Run.Run(ctx, cmdrun.Cmd{Argv: []string{"git", "-C", repo, "remote", "-v"}})
+	if err != nil || r.ExitCode != 0 {
+		return nil
+	}
+	var out []prs.Remote
+	for _, line := range strings.Split(r.Stdout, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 3 && f[2] == "(fetch)" {
+			rem := prs.Remote{Name: f[0], URL: f[1]}
+			if rem.Name == "origin" {
+				out = append([]prs.Remote{rem}, out...)
+			} else {
+				out = append(out, rem)
+			}
+		}
+	}
+	return out
+}
