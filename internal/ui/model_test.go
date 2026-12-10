@@ -10,6 +10,7 @@ import (
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
 )
@@ -71,7 +72,7 @@ func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, 
 		t.Fatal(err)
 	}
 	run := &cmdrun.Fake{Reply: ft.reply}
-	d := Deps{Cfg: config.Default(), Store: st, Tmux: tmux.Client{Run: run}, Run: run, Self: "/bin/asanamux", SidebarPane: "%1"}
+	d := Deps{Cfg: config.Default(), Store: st, Tmux: tmux.Client{Run: run}, Run: run, Git: gitfacts.Git{Run: run}, Self: "/bin/asanamux", SidebarPane: "%1"}
 	m := New(d)
 	m.shown = "%2"
 	m.apply(d.snapshot(context.Background(), false, nil))
@@ -102,7 +103,7 @@ func press(m *Model, key string) {
 func selectRow(t *testing.T, m *Model, kind RowKind, id string) {
 	t.Helper()
 	for i, r := range m.rows {
-		if r.Kind == kind && (r.ChatID == id || r.TicketID == id && kind == TicketRow || r.StepKey == id) {
+		if r.Kind == kind && (r.ChatID == id || r.TicketID == id && kind == TicketRow || r.StepKey == id || r.SHA == id) {
 			m.cursor = i
 			return
 		}
@@ -248,5 +249,13 @@ func TestMoveSkipsHeaders(t *testing.T) {
 	}
 	if describe(m.rows[m.cursor:m.cursor+1]) != "T1" {
 		t.Fatalf("did not reach the last row: %v", seen)
+	}
+}
+
+type tmuxPaneInfo = tmux.PaneInfo
+
+func typeText(m *Model, s string) {
+	for _, r := range s {
+		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 }

@@ -1,0 +1,130 @@
+package ui
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+)
+
+func TestBuildRowsCommitsUnderOpenReview(t *testing.T) {
+	repos := map[string][]gitfacts.Repo{"1": {{Rel: ".", Commits: []gitfacts.Commit{{SHA: "a"}, {SHA: "b"}}}}}
+	open := workflow.View{Group: workflow.NeedsYou, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Type: "review", Status: workflow.Available}, {Key: "mr"}}}
+	if got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos)); got != "#needs you T1 Sfix Sreview Ra Rb Smr" {
+		t.Fatal(got)
+	}
+	open.Steps[1].Status = workflow.Done
+	if got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos)); got != "#needs you T1 Sfix Sreview Smr" {
+		t.Fatal(got)
+	}
+}
+
+// reviewModel has ticket 42 with two commits in its worktree and a fix chat
+// in pane %9.
+func reviewModel(t *testing.T) (*Model, *fakeTmux, *cmdrun.Fake) {
+	t.Helper()
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	wt := t.TempDir()
+	m, run := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Branch: "fix/42", Worktree: wt,
+		Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9", Dir: wt}}})
+	m.repos = map[string][]gitfacts.Repo{"42": {{Path: wt, Rel: ".", Commits: []gitfacts.Commit{{SHA: "aaaaaaa1", Subject: "one"}, {SHA: "bbbbbbb2", Subject: "two"}}}}}
+	m.evaluate()
+	return m, ft, run
+}
+
+func TestEnterCommitOpensHunkThenReloads(t *testing.T) {
+	m, ft, run := reviewModel(t)
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	started := ft.called("tmux respawn-pane")
+	if len(started) != 1 || !strings.HasSuffix(started[0], "hunk show aaaaaaa1") {
+		t.Fatalf("%v", started)
+	}
+	press(m, "]")
+	if m.rows[m.cursor].SHA != "bbbbbbb2" {
+		t.Fatal("] did not move to the next commit")
+	}
+	var reload []string
+	for _, c := range run.Recorded() {
+		if c.Argv[0] == "hunk" {
+			reload = append(reload, strings.Join(c.Argv, " "))
+		}
+	}
+	if len(reload) != 1 || !strings.HasSuffix(reload[0], "-- show bbbbbbb2") || len(ft.called("tmux respawn-pane")) != 1 {
+		t.Fatalf("reload %v", reload)
+	}
+}
+
+func TestSpaceMarksReviewedAndCompletes(t *testing.T) {
+	m, _, _ := reviewModel(t)
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "space")
+	s, _ := m.deps.Store.Load()
+	if got := s.Ticket("42").Reviewed; len(got) != 1 || got[0] != "aaaaaaa1" || s.Ticket("42").Steps["review"].Status == "done" {
+		t.Fatalf("%+v", s.Ticket("42"))
+	}
+	selectRow(t, m, CommitRow, "bbbbbbb2")
+	press(m, "space")
+	s, _ = m.deps.Store.Load()
+	if s.Ticket("42").Steps["review"].Status != "done" {
+		t.Fatal("review not done after every commit was reviewed")
+	}
+}
+
+func TestReviewKeyOpensFirstUnreviewed(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	_, _ = m.deps.Store.Update(func(s *state.State) error { s.Ticket("42").Reviewed = []string{"aaaaaaa1"}; return nil })
+	m.st, _ = m.deps.Store.Load()
+	m.evaluate()
+	selectRow(t, m, TicketRow, "42")
+	press(m, "r")
+	if got := ft.called("tmux respawn-pane"); len(got) != 1 || !strings.HasSuffix(got[0], "hunk show bbbbbbb2") {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestNoteWithoutFixChat(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	delete(ft.panes, "%9")
+	m.panes = map[string]tmuxPaneInfo{"%1": {}, "%2": {}}
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	press(m, "N")
+	typeText(m, "x")
+	press(m, "enter")
+	if !strings.Contains(m.status, "no running fix chat") {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+func TestNotePastesIntoFixChat(t *testing.T) {
+	m, ft, run := reviewModel(t)
+	fixture, _ := os.ReadFile("../review/testdata/context.json")
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if c.Argv[0] == "hunk" && c.Argv[2] == "context" {
+			return cmdrun.Result{Stdout: string(fixture)}, nil
+		}
+		return ft.reply(c)
+	}
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	press(m, "N")
+	typeText(m, "fix this")
+	press(m, "enter")
+	var load cmdrun.Cmd
+	for _, c := range run.Recorded() {
+		if len(c.Argv) > 1 && c.Argv[1] == "load-buffer" {
+			load = c
+		}
+	}
+	if got := cmdrun.StdinText(load); got != "Review: . f8fe5fd f.txt:1 — fix this" {
+		t.Fatalf("pasted %q", got)
+	}
+	if len(ft.called("tmux paste-buffer -p -d -b asanamux -t %9")) != 1 || len(ft.called("tmux send-keys")) != 0 {
+		t.Fatalf("%v", ft.calls)
+	}
+}

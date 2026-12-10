@@ -48,7 +48,7 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 		"3": {Group: workflow.NeedsYou, Steps: steps("fix", "review")},
 		"4": {Group: workflow.NeedsYou},
 	}
-	got := describe(BuildRows(tickets, views, nil))
+	got := describe(BuildRows(tickets, views, nil, nil))
 	want := "#needs you T3 Sfix Sreview #working T1 Cc1 Sfix #done T2"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
@@ -58,7 +58,7 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 func TestBuildRowsCollapsed(t *testing.T) {
 	tickets := []state.Ticket{{ID: "1", Chats: []state.Chat{{ID: "c1"}}}, {ID: "2"}}
 	views := map[string]workflow.View{"1": {Group: workflow.Working, Steps: steps("fix")}, "2": {Group: workflow.DoneGroup, Steps: steps("fix")}}
-	got := describe(BuildRows(tickets, views, map[string]bool{"1": false, "2": true}))
+	got := describe(BuildRows(tickets, views, map[string]bool{"1": false, "2": true}, nil))
 	if got != "#working T1 #done T2 Sfix" {
 		t.Fatal(got)
 	}
@@ -66,7 +66,7 @@ func TestBuildRowsCollapsed(t *testing.T) {
 
 func TestBuildRowsHidesHiddenSteps(t *testing.T) {
 	v := workflow.View{Group: workflow.NeedsYou, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Hidden: true}}}
-	got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": v}, nil))
+	got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": v}, nil, nil))
 	if got != "#needs you T1 Sfix" {
 		t.Fatal(got)
 	}

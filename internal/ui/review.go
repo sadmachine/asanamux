@@ -1,0 +1,255 @@
+package ui
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"slices"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+)
+
+// hunkPane is a ticket's Hunk window and the repo it is open on.
+type hunkPane struct{ pane, repo string }
+
+func (m *Model) reviewKey(action string) tea.Cmd {
+	r, ok := m.selected()
+	if !ok {
+		return nil
+	}
+	switch action {
+	case "review":
+		m.openReview(r.TicketID)
+	case "reviewed":
+		if r.Kind == CommitRow {
+			m.toggleReviewed(r.TicketID, r.SHA)
+		}
+	case "next_commit", "prev_commit":
+		m.stepCommit(r, action == "next_commit")
+	case "note":
+		m.openDialog(&noteDialog{ticketID: r.TicketID})
+	}
+	return nil
+}
+
+// commit finds a ticket's commit and the repo holding it.
+func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, bool) {
+	for _, r := range m.repos[ticketID] {
+		for _, c := range r.Commits {
+			if c.SHA == sha {
+				return r, true
+			}
+		}
+	}
+	return gitfacts.Repo{}, false
+}
+
+// openCommit shows sha in the ticket's Hunk window, reloading it in place
+// when it is already open on the same repo.
+func (m *Model) openCommit(ticketID, sha string) {
+	repo, ok := m.commit(ticketID, sha)
+	if !ok {
+		return
+	}
+	ctx := context.Background()
+	hp := m.hunk[ticketID]
+	if m.alive(hp.pane) && hp.repo == repo.Path {
+		if !m.fail(review.Hunk{Run: m.deps.Run}.Reload(ctx, repo.Path, sha)) {
+			m.display(hp.pane)
+		}
+		return
+	}
+	if m.alive(hp.pane) {
+		_ = m.deps.Tmux.Kill(ctx, hp.pane)
+	}
+	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: repo.Path, Argv: []string{"hunk", "show", sha}})
+	if m.fail(err) {
+		return
+	}
+	m.hunk[ticketID] = hunkPane{pane: p, repo: repo.Path}
+	m.panes[p] = paneAlive
+	m.display(p)
+}
+
+// openReview opens the ticket's first unreviewed commit, else its first.
+func (m *Model) openReview(ticketID string) {
+	t := m.ticket(ticketID)
+	if t == nil {
+		return
+	}
+	q := review.Queue(m.repos[ticketID], t.Reviewed)
+	if len(q) == 0 {
+		m.status = "no commits to review"
+		return
+	}
+	pick := q[0]
+	for _, it := range q {
+		if !it.Reviewed {
+			pick = it
+			break
+		}
+	}
+	m.expanded[ticketID] = true
+	m.rebuild()
+	for i, r := range m.rows {
+		if r.Kind == CommitRow && r.TicketID == ticketID && r.SHA == pick.Commit.SHA {
+			m.cursor = i
+		}
+	}
+	m.openCommit(ticketID, pick.Commit.SHA)
+}
+
+func (m *Model) stepCommit(from Row, forward bool) {
+	step := -1
+	if forward {
+		step = 1
+	}
+	for i := m.cursor + step; i >= 0 && i < len(m.rows); i += step {
+		r := m.rows[i]
+		if r.Kind == CommitRow && r.TicketID == from.TicketID {
+			m.cursor = i
+			m.openCommit(r.TicketID, r.SHA)
+			return
+		}
+	}
+}
+
+// toggleReviewed marks or unmarks a commit; reviewing the last one finishes
+// the review step, unmarking one reopens it.
+func (m *Model) toggleReviewed(ticketID, sha string) {
+	t := m.ticket(ticketID)
+	if t == nil {
+		return
+	}
+	key := ""
+	for _, s := range m.deps.profile(*t).Steps {
+		if s.Type == config.StepReview {
+			key = s.Key()
+		}
+	}
+	all := review.Queue(m.repos[ticketID], nil)
+	st, err := m.deps.Store.Update(func(s *state.State) error {
+		tk := s.Ticket(ticketID)
+		if tk == nil {
+			return nil
+		}
+		if i := slices.Index(tk.Reviewed, sha); i >= 0 {
+			tk.Reviewed = slices.Delete(tk.Reviewed, i, i+1)
+		} else {
+			tk.Reviewed = append(tk.Reviewed, sha)
+		}
+		done := len(all) > 0
+		for _, it := range all {
+			done = done && slices.Contains(tk.Reviewed, it.Commit.SHA)
+		}
+		if key == "" {
+			return nil
+		}
+		if tk.Steps == nil {
+			tk.Steps = map[string]state.StepState{}
+		}
+		if done {
+			tk.Steps[key] = state.StepState{Status: state.StatusDone}
+		} else if tk.Steps[key].Status == state.StatusDone {
+			delete(tk.Steps, key)
+		}
+		return nil
+	})
+	if m.fail(err) {
+		return
+	}
+	m.st = st
+	m.evaluate()
+}
+
+// latestFixChat returns the newest fix chat with a live pane.
+func (m *Model) latestFixChat(ticketID string) (state.Chat, bool) {
+	t := m.ticket(ticketID)
+	if t == nil {
+		return state.Chat{}, false
+	}
+	for i := len(t.Chats) - 1; i >= 0; i-- {
+		if c := t.Chats[i]; c.Kind == state.KindFix && m.alive(c.Pane) {
+			return c, true
+		}
+	}
+	return state.Chat{}, false
+}
+
+// sendNote pastes a review note about what Hunk shows into the fix chat,
+// without pressing Enter, so the user can edit it there.
+func (m *Model) sendNote(ticketID, note string) {
+	hp := m.hunk[ticketID]
+	if !m.alive(hp.pane) {
+		m.status = "open a commit in Hunk first"
+		return
+	}
+	c, ok := m.latestFixChat(ticketID)
+	if !ok {
+		m.status = "no running fix chat"
+		return
+	}
+	ctx := context.Background()
+	loc, err := review.Hunk{Run: m.deps.Run}.Context(ctx, hp.repo)
+	if m.fail(err) {
+		return
+	}
+	rel := filepath.Base(hp.repo)
+	for _, r := range m.repos[ticketID] {
+		if r.Path == hp.repo {
+			rel = r.Rel
+		}
+	}
+	if !m.fail(m.deps.Tmux.Paste(ctx, c.Pane, review.NoteText(rel, loc, note), false)) {
+		m.status = "note pasted into the fix chat; send it there"
+	}
+}
+
+func (m *Model) renderCommit(r Row) string {
+	repo, _ := m.commit(r.TicketID, r.SHA)
+	subject := ""
+	for _, c := range repo.Commits {
+		if c.SHA == r.SHA {
+			subject = c.Subject
+		}
+	}
+	mark := warn.Render("●")
+	if t := m.ticket(r.TicketID); t != nil && slices.Contains(t.Reviewed, r.SHA) {
+		mark = okStyle.Render("✓")
+	}
+	label := truncate(filepath.Base(repo.Path), 9)
+	line := fmt.Sprintf("       %-9s %s %s ", label, mark, accent.Render(r.SHA[:min(7, len(r.SHA))]))
+	return line + truncate(subject, max(4, m.width-29))
+}
+
+// noteDialog asks for a one-line review note.
+type noteDialog struct {
+	ticketID string
+	text     textField
+}
+
+func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		m.closeDialog()
+	case "enter":
+		m.closeDialog()
+		if note := d.text.String(); note != "" {
+			m.sendNote(d.ticketID, note)
+		}
+	default:
+		d.text.key(msg)
+	}
+	return nil
+}
+
+func (d *noteDialog) render(width int) string {
+	return accent.Render("Review note") + "\n\n" + truncate(d.text.String(), width-2) + muted.Render("▏") +
+		"\n\n" + muted.Render("enter paste into the fix chat  esc cancel")
+}

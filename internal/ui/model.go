@@ -54,6 +54,7 @@ type Model struct {
 	expanded map[string]bool
 	shown    string            // pane in the work slot
 	summary  map[string]string // ticket ID -> parked summary pane
+	hunk     map[string]hunkPane
 	status   string
 	lastSlow time.Time
 	width    int
@@ -74,7 +75,7 @@ func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Model{deps: d, views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{},
+	return &Model{deps: d, views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40}
 }
 
@@ -112,8 +113,13 @@ func (m *Model) apply(s snapshotMsg) {
 	if len(s.errs) > 0 {
 		m.status = s.errs[0]
 	}
+	m.evaluate()
+}
+
+// evaluate recomputes every ticket's workflow view and the rows.
+func (m *Model) evaluate() {
 	for _, t := range m.st.Tickets {
-		m.views[t.ID] = workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: s.repos[t.ID], PRs: s.prs, Agents: s.agents})
+		m.views[t.ID] = workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: m.repos[t.ID], PRs: m.prs, Agents: m.agents})
 	}
 	m.rebuild()
 }
@@ -123,7 +129,7 @@ func (m *Model) rebuild() {
 	if m.cursor < len(m.rows) {
 		cur = m.rows[m.cursor]
 	}
-	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded)
+	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded, m.repos)
 	m.cursor = 0
 	for i, r := range m.rows {
 		if r.same(cur) {
@@ -223,6 +229,8 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			m.openChatDialog(r.TicketID)
 		}
+	case "review", "reviewed", "next_commit", "prev_commit", "note":
+		return m.reviewKey(m.action(k))
 	case "archive":
 		if r, ok := m.selected(); ok {
 			m.archive(r.TicketID)
@@ -265,10 +273,15 @@ func (m *Model) alive(pane string) bool {
 }
 
 // show swaps the row's pane into the work slot: a live chat's own pane, else
-// the ticket's summary pane. A stopped chat that can resume is resumed.
+// the ticket's summary pane. A commit opens in Hunk, and a stopped chat
+// that can resume is resumed.
 func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
 	if t == nil {
+		return nil
+	}
+	if r.Kind == CommitRow {
+		m.openCommit(r.TicketID, r.SHA)
 		return nil
 	}
 	target := ""
@@ -383,7 +396,10 @@ func (m *Model) View() tea.View {
 	for i := end - start; i < room; i++ {
 		b.WriteString("\n")
 	}
-	foot := muted.Render(" enter show  c chat  A archive  q detach")
+	foot := muted.Render(" enter show  c chat  r review  A archive")
+	if r, ok := m.selected(); ok && r.Kind == CommitRow {
+		foot = muted.Render(" space reviewed  N note  ]/[ commit")
+	}
 	if m.status != "" {
 		foot = warn.Render(" " + truncate(m.status, m.width-1))
 	}
@@ -420,6 +436,8 @@ func (m *Model) renderRow(r Row) string {
 		c := m.chat(t, r.ChatID)
 		marker, text, style := m.chatStatus(*c)
 		return "     " + style(marker) + " " + fmt.Sprintf("%-9s ", c.Kind) + style(text)
+	case CommitRow:
+		return m.renderCommit(r)
 	case StepRow:
 		for _, s := range m.views[r.TicketID].Steps {
 			if s.Key == r.StepKey {
