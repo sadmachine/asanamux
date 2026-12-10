@@ -2,13 +2,26 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
 )
 
 var version = "dev"
 
 const usage = `usage:
+  asanamux                                         open the asanamux tmux session
+  asanamux add --id <id> --title <title> --repo <path> [--url <url>]
+               [--branch <branch>] [--context-file <markdown>]
+                                                   hand a ticket to asanamux, or update it
+  asanamux summary [<id>]                          show a ticket summary (used by the work pane)
   asanamux version                                 print the version
 `
 
@@ -19,6 +32,9 @@ func run(args []string) int {
 	if len(args) > 0 {
 		name = args[0]
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	var err error
 	switch name {
 	case "version":
 		fmt.Println(version)
@@ -26,8 +42,66 @@ func run(args []string) int {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
+	case "", "add", "summary":
+		err = withDeps(func(cfg config.Config, st state.Store) error {
+			switch name {
+			case "add":
+				return runAdd(ctx, args[1:], st, cfg, cmdrun.Exec{}, os.Stdout)
+			case "summary":
+				return runSummary(ctx, args[1:], st)
+			}
+			self, err := os.Executable()
+			if err != nil {
+				return err
+			}
+			c := tmux.Client{Run: cmdrun.Exec{}}
+			if err := ensureSession(ctx, cfg, c, self); err != nil {
+				return err
+			}
+			return c.Attach(ctx, tmux.Main)
+		})
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return 2
 	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "asanamux:", err)
+		return 1
+	}
+	return 0
+}
+
+func withDeps(fn func(config.Config, state.Store) error) error {
+	path, err := config.Path()
+	if err != nil {
+		return err
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		return err
+	}
+	st, err := state.DefaultStore()
+	if err != nil {
+		return err
+	}
+	return fn(cfg, st)
+}
+
+// runSummary prints a ticket summary and waits, so the pane stays open
+// until asanamux closes it.
+func runSummary(ctx context.Context, args []string, st state.Store) error {
+	var t state.Ticket
+	if len(args) > 0 {
+		s, err := st.Load()
+		if err != nil {
+			return err
+		}
+		if p := s.Ticket(args[0]); p != nil {
+			t = *p
+		}
+	}
+	fmt.Print("\033[H\033[2J")
+	writeSummary(os.Stdout, t)
+	<-ctx.Done()
+	return nil
 }

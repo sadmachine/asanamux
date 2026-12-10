@@ -140,6 +140,7 @@ func Default() Config {
 	c.Cleanup.Interval = Duration{time.Hour}
 	c.Cleanup.MergedInto = "origin/HEAD"
 	c.Sidebar.Width = 36
+	c.Profiles = []Profile{defaultProfile()}
 	c.Keys = map[string][]string{}
 	for k, v := range DefaultKeys {
 		c.Keys[k] = v
@@ -169,12 +170,10 @@ func Path() (string, error) {
 func Load(path string) (Config, error) {
 	c := Default()
 	keys := c.Keys
-	c.Keys = nil
+	c.Keys, c.Profiles = nil, nil
 	md, err := toml.DecodeFile(path, &c)
 	if errors.Is(err, os.ErrNotExist) {
-		c.Keys = keys
-		c.Profiles = []Profile{defaultProfile()}
-		return c, nil
+		return Default(), nil
 	}
 	if err != nil {
 		return c, fmt.Errorf("%s: %w", path, err)
