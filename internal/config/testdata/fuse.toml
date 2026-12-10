@@ -1,0 +1,77 @@
+[ticket]
+show = ["asanamate", "show", "--format", "md", "{id}"]
+
+[comment]
+draft = ["asanamate", "draft", "{id}", "-"]
+draft_exists = ["asanamate", "draft", "--exists", "{id}"]
+
+[agents]
+command = ["asanamate-ccmux"]
+
+[pull_requests]
+commands = [["asanamate-gitlab"]]
+
+[agent.providers.claude]
+command = ["caveman", "claude"]
+resume = ["caveman", "claude", "--resume", "{session_id}"]
+session_arg = ["--session-id", "{session_id}"]
+
+[agent.providers.codex]
+command = ["caveman", "codex"]
+resume = ["caveman", "codex", "resume", "{session_id}"]
+
+[workspace]
+create = ["python3", "~/.config/asanamate/helpers/agent-worktree.py", "{branch}"]
+
+[cleanup]
+interval = "1h"
+merged_into = "origin/release"
+
+[[profiles]]
+name = "fuse"
+match = ["jq", "-e", '.require | has("imarc/cpa-tech")', "composer.json"]
+base = "origin/release"
+repos = ["vendor/imarc/cpa-tech", "vendor/imarc/inkwell"]
+env = { ASANA_SESSIONS_TASK = "{id}" }
+prompt = "This is a Fuse site."
+
+[[profiles.labels]]
+path = "vendor/imarc/*"
+label = "xplat"
+
+[[profiles.labels]]
+path = "."
+label = "society"
+
+[[profiles.options]]
+id = "update_db"
+label = "Update local database?"
+default = false
+prompt = "After creating the branch, run `ops sync-db`."
+
+[[profiles.steps]]
+type = "chat"
+name = "fix"
+
+[[profiles.steps]]
+type = "review"
+
+[[profiles.steps]]
+type = "agent"
+name = "dev push"
+prompt = "/fuse-dev-push"
+check = ["sh", "-c", "exit 0"]
+
+[[profiles.steps]]
+type = "draft"
+name = "ticket comment"
+prompt = "Write the comment to $ASANAMUX_DRAFT_FILE. This is a {labels} change."
+
+[[profiles.steps]]
+type = "mr"
+targets = ["next", "release", "testing", "dev"]
+create = ["glab", "mr", "create", "--source-branch", "{branch}", "--target-branch", "{target}", "--fill", "--yes"]
+
+[[profiles]]
+name = "default"
+steps = [{ type = "chat", name = "fix" }, { type = "review" }, { type = "mr", targets = ["main"], create = ["glab", "mr", "create"] }]

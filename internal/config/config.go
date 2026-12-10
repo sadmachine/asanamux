@@ -1,0 +1,281 @@
+// Package config loads asanamux's TOML config: the commands it uses to reach
+// other tools, and the workflow profiles tickets run through.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/BurntSushi/toml"
+)
+
+// Config is the whole config file.
+type Config struct {
+	Ticket struct {
+		Show []string `toml:"show"`
+	} `toml:"ticket"`
+	Comment struct {
+		Draft       []string `toml:"draft"`
+		DraftExists []string `toml:"draft_exists"`
+	} `toml:"comment"`
+	Agents struct {
+		Command []string            `toml:"command"`
+		States  map[string][]string `toml:"states"`
+	} `toml:"agents"`
+	PullRequests struct {
+		Commands [][]string `toml:"commands"`
+	} `toml:"pull_requests"`
+	Agent struct {
+		Providers map[string]Provider `toml:"providers"`
+	} `toml:"agent"`
+	Workspace struct {
+		Create []string `toml:"create"`
+		Remove []string `toml:"remove"`
+	} `toml:"workspace"`
+	Cleanup struct {
+		Interval   Duration `toml:"interval"`
+		MergedInto string   `toml:"merged_into"`
+	} `toml:"cleanup"`
+	Sidebar struct {
+		Width int `toml:"width"`
+	} `toml:"sidebar"`
+	Keys     map[string][]string `toml:"keys"`
+	Profiles []Profile           `toml:"profiles"`
+}
+
+// Provider starts and resumes one coding agent CLI.
+type Provider struct {
+	Command    []string `toml:"command"`
+	Resume     []string `toml:"resume"`
+	SessionArg []string `toml:"session_arg"`
+}
+
+// Profile is a workflow for the repos its Match command accepts.
+type Profile struct {
+	Name    string            `toml:"name"`
+	Match   []string          `toml:"match"`
+	Base    string            `toml:"base"`
+	Repos   []string          `toml:"repos"`
+	Env     map[string]string `toml:"env"`
+	Prompt  string            `toml:"prompt"`
+	Labels  []Label           `toml:"labels"`
+	Options []Option          `toml:"options"`
+	Steps   []Step            `toml:"steps"`
+}
+
+// Label names the touched repos whose path relative to the worktree matches Path.
+type Label struct {
+	Path  string `toml:"path"`
+	Label string `toml:"label"`
+}
+
+// Option is a yes/no question asked when a chat starts.
+type Option struct {
+	ID      string `toml:"id"`
+	Label   string `toml:"label"`
+	Prompt  string `toml:"prompt"`
+	Default bool   `toml:"default"`
+}
+
+// Step is one unit of a profile's workflow.
+type Step struct {
+	Type    string   `toml:"type"`
+	Name    string   `toml:"name"`
+	Prompt  string   `toml:"prompt"`
+	After   string   `toml:"after"`
+	Check   []string `toml:"check"`
+	Run     []string `toml:"run"`
+	Create  []string `toml:"create"`
+	Targets []string `toml:"targets"`
+	Auto    bool     `toml:"auto"`
+}
+
+// Step types.
+const (
+	StepChat    = "chat"
+	StepReview  = "review"
+	StepAgent   = "agent"
+	StepCommand = "command"
+	StepDraft   = "draft"
+	StepMR      = "mr"
+)
+
+// Key identifies a step within its profile: its name, else its type.
+func (s Step) Key() string {
+	if s.Name != "" {
+		return s.Name
+	}
+	return s.Type
+}
+
+// Duration is a time.Duration written as text, such as "1h".
+type Duration struct{ time.Duration }
+
+// UnmarshalText implements encoding.TextUnmarshaler.
+func (d *Duration) UnmarshalText(b []byte) error {
+	v, err := time.ParseDuration(string(b))
+	if err != nil {
+		return err
+	}
+	d.Duration = v
+	return nil
+}
+
+// DefaultKeys maps each sidebar action to its default keys.
+var DefaultKeys = map[string][]string{
+	"show": {"enter"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
+	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
+	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "quit": {"q"},
+}
+
+// Default returns the config used when no file exists.
+func Default() Config {
+	var c Config
+	c.Workspace.Remove = []string{"git", "-C", "{repo}", "worktree", "remove", "{path}"}
+	c.Cleanup.Interval = Duration{time.Hour}
+	c.Cleanup.MergedInto = "origin/HEAD"
+	c.Sidebar.Width = 36
+	c.Keys = map[string][]string{}
+	for k, v := range DefaultKeys {
+		c.Keys[k] = v
+	}
+	return c
+}
+
+func defaultProfile() Profile {
+	return Profile{Name: "default", Steps: []Step{{Type: StepChat, Name: "fix"}, {Type: StepReview}}}
+}
+
+// Path returns $XDG_CONFIG_HOME/asanamux/config.toml (default ~/.config).
+func Path() (string, error) {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(dir, "asanamux", "config.toml"), nil
+}
+
+// Load reads the config at path on top of Default. A missing file gives the
+// defaults; an unknown key or invalid value is an error naming the key.
+func Load(path string) (Config, error) {
+	c := Default()
+	keys := c.Keys
+	c.Keys = nil
+	md, err := toml.DecodeFile(path, &c)
+	if errors.Is(err, os.ErrNotExist) {
+		c.Keys = keys
+		c.Profiles = []Profile{defaultProfile()}
+		return c, nil
+	}
+	if err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	if un := md.Undecoded(); len(un) > 0 {
+		names := make([]string, len(un))
+		for i, k := range un {
+			names[i] = k.String()
+		}
+		return c, fmt.Errorf("%s: unknown key %s", path, strings.Join(names, ", "))
+	}
+	for action, v := range c.Keys {
+		if _, ok := keys[action]; !ok {
+			return c, fmt.Errorf("%s: keys.%s: unknown action", path, action)
+		}
+		keys[action] = v
+	}
+	c.Keys = keys
+	if len(c.Profiles) == 0 {
+		c.Profiles = []Profile{defaultProfile()}
+	}
+	if err := c.validate(); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
+	return c, nil
+}
+
+func (c Config) validate() error {
+	if c.Sidebar.Width < 20 {
+		return errors.New("sidebar.width: want at least 20")
+	}
+	if c.Cleanup.Interval.Duration <= 0 {
+		return errors.New("cleanup.interval: want a positive duration")
+	}
+	names := make([]string, 0, len(c.Agent.Providers))
+	for n := range c.Agent.Providers {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		if len(c.Agent.Providers[n].Command) == 0 {
+			return fmt.Errorf("agent.providers.%s.command: required", n)
+		}
+	}
+	for i, p := range c.Profiles {
+		if err := p.validate(); err != nil {
+			return fmt.Errorf("profiles[%d].%w", i, err)
+		}
+	}
+	return nil
+}
+
+func (p Profile) validate() error {
+	if p.Name == "" {
+		return errors.New("name: required")
+	}
+	if len(p.Steps) == 0 {
+		return errors.New("steps: want at least one step")
+	}
+	for i, o := range p.Options {
+		if o.ID == "" {
+			return fmt.Errorf("options[%d].id: required", i)
+		}
+	}
+	seen := map[string]bool{}
+	for i, s := range p.Steps {
+		field := func(name string) error { return fmt.Errorf("steps[%d].%s: required for %s steps", i, name, s.Type) }
+		switch s.Type {
+		case StepChat, StepReview:
+		case StepAgent:
+			if s.Prompt == "" {
+				return field("prompt")
+			}
+			if len(s.Check) == 0 {
+				return field("check")
+			}
+		case StepDraft:
+			if s.Prompt == "" {
+				return field("prompt")
+			}
+		case StepCommand:
+			if len(s.Run) == 0 {
+				return field("run")
+			}
+		case StepMR:
+			if len(s.Create) == 0 {
+				return field("create")
+			}
+			if len(s.Targets) == 0 {
+				return field("targets")
+			}
+		default:
+			return fmt.Errorf("steps[%d].type: unknown step type %q", i, s.Type)
+		}
+		if seen[s.Key()] {
+			return fmt.Errorf("steps[%d]: duplicate step %q", i, s.Key())
+		}
+		if s.After != "" && !seen[s.After] {
+			return fmt.Errorf("steps[%d].after: no earlier step %q", i, s.After)
+		}
+		seen[s.Key()] = true
+	}
+	return nil
+}
