@@ -1,0 +1,180 @@
+// Package state stores asanamux's tickets, chats, and step progress in one
+// JSON file. Writers take a file lock, so the sidebar and `asanamux add`
+// can update it at the same time without losing changes.
+package state
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"syscall"
+	"time"
+)
+
+// State is everything asanamux remembers.
+type State struct {
+	Version      int      `json:"version"`
+	LastProvider string   `json:"last_provider,omitempty"`
+	Tickets      []Ticket `json:"tickets"`
+}
+
+// Ticket is one work item handed to asanamux.
+type Ticket struct {
+	ID          string               `json:"id"`
+	Title       string               `json:"title"`
+	URL         string               `json:"url,omitempty"`
+	Branch      string               `json:"branch,omitempty"`
+	Repo        string               `json:"repo"`
+	Profile     string               `json:"profile"`
+	Worktree    string               `json:"worktree,omitempty"`
+	ContextFile string               `json:"context_file,omitempty"`
+	Chats       []Chat               `json:"chats,omitempty"`
+	Steps       map[string]StepState `json:"steps,omitempty"`
+	Reviewed    []string             `json:"reviewed,omitempty"`
+	Draft       bool                 `json:"draft,omitempty"`
+	Archived    bool                 `json:"archived,omitempty"`
+	Added       time.Time            `json:"added"`
+}
+
+// Chat is one agent session under a ticket.
+type Chat struct {
+	ID        string          `json:"id"`
+	Kind      string          `json:"kind"` // KindExplore or KindFix
+	Provider  string          `json:"provider"`
+	Pane      string          `json:"pane,omitempty"`
+	SessionID string          `json:"session_id,omitempty"`
+	Dir       string          `json:"dir"`
+	Options   map[string]bool `json:"options,omitempty"`
+	Created   time.Time       `json:"created"`
+}
+
+// Chat kinds.
+const (
+	KindExplore = "explore"
+	KindFix     = "fix"
+)
+
+// StepState is a step's stored progress. Steps without one are computed.
+type StepState struct {
+	Status string `json:"status"` // StatusRunning, StatusDone, StatusSkipped, StatusFailed
+	Detail string `json:"detail,omitempty"`
+}
+
+// Stored step statuses.
+const (
+	StatusRunning = "running"
+	StatusDone    = "done"
+	StatusSkipped = "skipped"
+	StatusFailed  = "failed"
+)
+
+// Ticket returns the ticket with id, or nil.
+func (s *State) Ticket(id string) *Ticket {
+	for i := range s.Tickets {
+		if s.Tickets[i].ID == id {
+			return &s.Tickets[i]
+		}
+	}
+	return nil
+}
+
+// Store reads and writes state under Dir.
+type Store struct{ Dir string }
+
+// DefaultStore uses $XDG_STATE_HOME/asanamux (default ~/.local/state).
+func DefaultStore() (Store, error) {
+	dir := os.Getenv("XDG_STATE_HOME")
+	if dir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Store{}, err
+		}
+		dir = filepath.Join(home, ".local", "state")
+	}
+	return Store{Dir: filepath.Join(dir, "asanamux")}, nil
+}
+
+var idPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
+
+// ValidID rejects ticket ids that could not safely name a directory.
+func ValidID(id string) error {
+	if !idPattern.MatchString(id) || id == "." || id == ".." {
+		return fmt.Errorf("invalid ticket id %q: use 1 to 128 letters, digits, dots, dashes, or underscores", id)
+	}
+	return nil
+}
+
+func (s Store) file() string { return filepath.Join(s.Dir, "state.json") }
+
+// Load returns the saved state; no file gives an empty state.
+func (s Store) Load() (State, error) {
+	st := State{Version: 1}
+	b, err := os.ReadFile(s.file())
+	if errors.Is(err, os.ErrNotExist) {
+		return st, nil
+	}
+	if err != nil {
+		return st, err
+	}
+	if err := json.Unmarshal(b, &st); err != nil {
+		return st, fmt.Errorf("%s: %w", s.file(), err)
+	}
+	return st, nil
+}
+
+// Update loads the state under an exclusive lock, applies fn, and saves the
+// result atomically. When fn fails nothing is written.
+func (s Store) Update(fn func(*State) error) (State, error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return State{}, err
+	}
+	lock, err := os.OpenFile(filepath.Join(s.Dir, "state.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return State{}, err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return State{}, err
+	}
+	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN) //nolint:errcheck // closing releases it anyway
+	st, err := s.Load()
+	if err != nil {
+		return st, err
+	}
+	if err := fn(&st); err != nil {
+		return st, err
+	}
+	st.Version = 1
+	b, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return st, err
+	}
+	tmp, err := os.CreateTemp(s.Dir, "state-*.json")
+	if err != nil {
+		return st, err
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.Write(append(b, '\n')); err != nil {
+		tmp.Close()
+		return st, err
+	}
+	if err := tmp.Close(); err != nil {
+		return st, err
+	}
+	return st, os.Rename(tmp.Name(), s.file())
+}
+
+// TicketDir returns the private directory for a ticket's files, creating it.
+func (s Store) TicketDir(id string) (string, error) {
+	if err := ValidID(id); err != nil {
+		return "", err
+	}
+	dir := filepath.Join(s.Dir, "tickets", id)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
