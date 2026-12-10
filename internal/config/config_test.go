@@ -109,3 +109,13 @@ func TestPathUsesXDG(t *testing.T) {
 		t.Fatalf("%q %v", p, err)
 	}
 }
+
+func TestExampleConfigLoads(t *testing.T) {
+	c, err := Load("../../examples/config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Profiles) != 2 || c.Profiles[0].Name != "fuse" || len(c.Profiles[0].Steps) != 5 || c.Profiles[1].Name != "default" {
+		t.Fatalf("%+v", c.Profiles)
+	}
+}

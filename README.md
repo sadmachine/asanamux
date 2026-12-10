@@ -1,0 +1,145 @@
+# asanamux
+
+asanamux runs tickets through a coding-agent workflow inside tmux. It
+keeps one list of the tickets handed to it, the agent chats under each
+ticket, and the stage each ticket is at, from the first chat through a
+commit-by-commit review in [Hunk](https://github.com/modem-dev/hunk) to
+merge requests and cleanup.
+
+It lives in the asanamate repository but is its own Go module. It talks
+to asanamate, ccmux, GitLab, and everything else only through the
+commands in its config, so any ticket tracker or agent tool that speaks
+those contracts works.
+
+## Requirements
+
+- tmux 3.2 or later
+- git
+- Hunk 0.25 or later, for review
+- the agent CLIs you configure (Claude Code, Codex, ...)
+
+## Install
+
+From the repository root:
+
+```sh
+go install ./packages/asanamux/cmd/asanamux
+```
+
+Copy [examples/config.toml](examples/config.toml) to
+`~/.config/asanamux/config.toml` and adjust it.
+
+## Use
+
+```sh
+asanamux add --id 3141 --title "Fix nav overflow" --branch update/3141-nav \
+  --repo ~/Sites/ops/ficpa --url https://app.asana.com/... --context-file ticket.md
+asanamux            # open (or attach to) the asanamux tmux session
+```
+
+`asanamux add` hands a ticket over, or updates one already handed over.
+From asanamate, an action does it for the selected ticket:
+
+```toml
+# ~/.config/asanamate/actions/asanamux.toml
+name = "Hand to asanamux"
+key = "m"
+mode = "background"
+repo = true
+command = 'asanamux add --id "$ASANAMATE_GID" --title "$ASANAMATE_TITLE" --url "$ASANAMATE_URL" --branch "$ASANAMATE_BRANCH" --repo "$ASANAMATE_REPO" --context-file "$ASANAMATE_TICKET_MD"'
+```
+
+The `asanamux` session has the sidebar on the left and the work pane on
+the right. Every chat, Hunk window, and step runs in its own pane, parked
+in a hidden `asanamux-park` session; selecting a row swaps its pane into
+the work pane, so nothing restarts when you switch tickets.
+
+The sidebar groups tickets into **needs you** (an agent waiting, a step
+ready or failed, a draft waiting, or done but unpushed), **working**, and
+**done**.
+
+| Key | Action |
+| --- | --- |
+| `↑`/`↓`, `j`/`k` | move |
+| `←`/`→`, `h`/`l` | collapse or expand a ticket |
+| `enter` | show the row: a chat, a commit in Hunk, a running step, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
+| `n` | run the ticket's next ready step |
+| `x` | mark the selected step done, skipped, or back to computed |
+| `r` | review: open the first unreviewed commit |
+| `space` | mark the selected commit reviewed |
+| `]` / `[` | next or previous commit |
+| `N` | paste a review note about what Hunk shows into the fix chat, without sending it |
+| `d` | dismiss the ticket's draft badge |
+| `K` | look for merged worktrees to remove now |
+| `A` | archive the ticket; removes its worktree when clean and merged |
+| `q` | detach |
+
+Change keys in `[keys]`, by action name: `show`, `chat`, `next`, `mark`,
+`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
+`cleanup`, `archive`, `quit`.
+
+## Workflow
+
+A ticket follows the steps of the first profile whose `match` command
+exits 0 in its repo. Step types:
+
+| Type | What it does | Done when |
+| --- | --- | --- |
+| `chat` | an agent works on the ticket | you mark it with `x` |
+| `review` | lists every commit across the touched repos for Hunk | every commit is reviewed |
+| `agent` | sends `prompt` to the newest fix chat (or starts one) and presses Enter | `check` exits 0 (checked every minute) |
+| `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
+| `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` | the draft is saved |
+| `mr` | asks for a target (first is default), runs `create` in each touched repo | every repo has a merge request |
+
+Steps run only when you trigger them, unless `auto = true`. Review opens
+once the ticket has commits and reopens when new commits arrive; `mr`
+opens once every touched repo is pushed. Other steps open when the steps
+before them are done or skipped, or after the step named in `after`.
+
+Touched repos are the ticket worktree and each `repos` pattern under it
+that has commits on the ticket branch ahead of `base`. `labels` name the
+change from those repos, shown on the ticket and available to prompts as
+`{labels}`.
+
+Every `cleanup.interval`, asanamux offers to remove worktrees that are
+clean and merged into `cleanup.merged_into` in every touched repo (or
+whose merge request is merged). It never deletes branches.
+
+## Config
+
+`$XDG_CONFIG_HOME/asanamux/config.toml` (default `~/.config`). Commands
+are argv arrays, run without a shell. `{id}`, `{branch}`, `{target}`,
+`{repo}`, `{path}`, `{session_id}`, and `{labels}` are replaced in each
+element, and a leading `~/` becomes your home directory.
+
+| Key | Purpose |
+| --- | --- |
+| `ticket.show` | print the ticket's text and comments as Markdown |
+| `comment.draft` | save a comment draft from Markdown on stdin; fail when one exists |
+| `comment.draft_exists` | exit 0 while a draft waits, 1 when not (optional) |
+| `agents.command`, `agents.states` | list running agents in [asanamate's agent source format](../../docs/extensions.md#agent-sources) |
+| `pull_requests.commands` | look up merge requests with [asanamate's pull request protocol](../../docs/extensions.md#pull-requests) |
+| `agent.providers.<name>.command` | start the agent; the prompt is its last argument |
+| `agent.providers.<name>.resume` | resume a chat by `{session_id}` |
+| `agent.providers.<name>.session_arg` | arguments that set the session id at start |
+| `workspace.create` | create or find the ticket worktree and print its path last; gets `ASANAMUX_REPO` and `ASANAMUX_BRANCH` |
+| `workspace.remove` | remove a worktree (default `git -C {repo} worktree remove {path}`) |
+| `cleanup.interval`, `cleanup.merged_into` | how often to look for merged worktrees, and the ref they must be merged into |
+| `sidebar.width` | sidebar columns (default 36) |
+| `keys.<action>` | keys for an action |
+| `[[profiles]]` | `name`, `match`, `base`, `repos`, `env`, `prompt`, `labels`, `options`, `steps` |
+
+Agent panes get `ASANAMUX_TICKET_ID`, `ASANAMUX_BRANCH`,
+`ASANAMUX_WORKTREE`, `ASANAMUX_HANDOFF_FILE` (where an agent writes a
+handoff note for later chats), and the profile's `env`. Step commands get
+those plus `ASANAMUX_REPOS` (one path per line), `ASANAMUX_LABELS`, and,
+for `mr`, `ASANAMUX_TARGET`.
+
+## State
+
+`$XDG_STATE_HOME/asanamux/` (default `~/.local/state`): `state.json`
+with tickets, chats, steps, and reviewed commits, plus each ticket's
+prompts, context, handoff note, and draft under `tickets/<id>/`. Files
+are private to you.
