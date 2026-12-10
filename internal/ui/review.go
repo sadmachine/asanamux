@@ -65,9 +65,6 @@ func (m *Model) openCommit(ticketID, sha string) {
 		}
 		return
 	}
-	if m.alive(hp.pane) {
-		_ = m.deps.Tmux.Kill(ctx, hp.pane)
-	}
 	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: repo.Path, Argv: []string{"hunk", "show", sha}})
 	if m.fail(err) {
 		return
@@ -75,6 +72,10 @@ func (m *Model) openCommit(ticketID, sha string) {
 	m.hunk[ticketID] = hunkPane{pane: p, repo: repo.Path}
 	m.panes[p] = paneAlive
 	m.display(p)
+	// Close the Hunk window for the other repo only once it is off screen.
+	if hp.pane != "" && hp.pane != m.shown {
+		_ = m.deps.Tmux.Kill(ctx, hp.pane)
+	}
 }
 
 // openReview opens the ticket's first unreviewed commit, else its first.

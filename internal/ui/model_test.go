@@ -42,8 +42,11 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			b.WriteString(id + "\t" + dead + "\t0\tasanamux\n")
 		}
 		return cmdrun.Result{Stdout: b.String()}, nil
-	case c.Argv[1] == "swap-pane" && f.failSwap:
+	case c.Argv[1] == "swap-pane" && (f.failSwap || !f.panes[c.Argv[4]] || !f.panes[c.Argv[6]]):
 		return cmdrun.Result{ExitCode: 1, Stderr: "can't find pane"}, nil
+	case c.Argv[1] == "kill-pane":
+		delete(f.panes, c.Argv[3])
+		return cmdrun.Result{}, nil
 	case c.Argv[1] == "new-window" || c.Argv[1] == "new-session" || c.Argv[1] == "split-window":
 		f.next++
 		id := "%" + string(rune('a'+f.next))

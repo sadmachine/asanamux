@@ -312,6 +312,7 @@ func (m *Model) show(r Row) tea.Cmd {
 	if t == nil {
 		return nil
 	}
+	m.syncPanes()
 	if r.Kind == CommitRow {
 		m.openCommit(r.TicketID, r.SHA)
 		return nil
@@ -361,6 +362,14 @@ func (m *Model) summaryPane(id string) string {
 	return p
 }
 
+// syncPanes reads pane liveness now: the last refresh may not have landed
+// yet (startup) or may be stale (a pane closed since).
+func (m *Model) syncPanes() {
+	if panes, err := m.deps.Tmux.Panes(context.Background()); err == nil {
+		m.panes = panes
+	}
+}
+
 // display swaps pane into the work slot, recreating the slot when its pane
 // is gone (tmux restarted, or the pane was killed).
 func (m *Model) display(pane string) {
@@ -368,6 +377,7 @@ func (m *Model) display(pane string) {
 		return
 	}
 	ctx := context.Background()
+	m.syncPanes()
 	if _, ok := m.panes[m.shown]; !ok || m.shown == "" {
 		slot, err := m.deps.Tmux.Split(ctx, m.deps.SidebarPane, m.deps.Cfg.Sidebar.Width, tmux.PaneSpec{Argv: []string{m.deps.Self, "summary"}})
 		if m.fail(err) {

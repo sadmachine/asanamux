@@ -128,3 +128,35 @@ func TestNotePastesIntoFixChat(t *testing.T) {
 		t.Fatalf("%v", ft.calls)
 	}
 }
+
+func TestCommitInOtherRepoReplacesShownHunk(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	wt := m.ticket("42").Worktree
+	m.repos["42"] = append(m.repos["42"], gitfacts.Repo{Path: wt + "/vendor/imarc/cpa-tech", Rel: "vendor/imarc/cpa-tech",
+		Commits: []gitfacts.Commit{{SHA: "ccccccc3", Subject: "three"}}})
+	m.evaluate()
+	selectRow(t, m, CommitRow, "bbbbbbb2")
+	press(m, "enter")
+	first := m.shown
+	press(m, "]")
+	if m.status != "" {
+		t.Fatalf("status %q", m.status)
+	}
+	if m.shown == first || !ft.panes[m.shown] {
+		t.Fatalf("shown %q (first %q), panes %v", m.shown, first, ft.panes)
+	}
+	if ft.panes[first] {
+		t.Fatal("old Hunk pane left running")
+	}
+}
+
+func TestEnterBeforeFirstRefreshDoesNotSplit(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	m.panes = map[string]tmuxPaneInfo{} // no refresh has landed yet
+	selectRow(t, m, ChatRow, "c1")
+	press(m, "enter")
+	if len(ft.called("tmux split-window")) != 0 || m.shown != "%9" {
+		t.Fatalf("split %v, shown %q", ft.called("tmux split-window"), m.shown)
+	}
+}
