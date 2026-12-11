@@ -32,7 +32,8 @@ type Starter struct {
 }
 
 // StartRequest describes a new chat. StepPrompt is appended last, for steps
-// that start a chat to do their work.
+// that start a chat to do their work. A chat also gets the prompt of the
+// profile's chat step named after its kind.
 type StartRequest struct {
 	TicketID, Kind, Provider, Extra, StepPrompt string
 	Handoff                                     bool
@@ -40,12 +41,12 @@ type StartRequest struct {
 }
 
 // BuildPrompt joins the prompt's parts in order, skipping empty ones.
-func BuildPrompt(extra, ticketText, handoff, profilePrompt string, optionPrompts []string, stepPrompt string) string {
+func BuildPrompt(extra, ticketText, handoff, profilePrompt string, optionPrompts []string, stepPrompts ...string) string {
 	if handoff != "" {
 		handoff = "Handoff note from an earlier chat:\n\n" + handoff
 	}
 	parts := append([]string{extra, ticketText, handoff, profilePrompt}, optionPrompts...)
-	parts = append(parts, stepPrompt)
+	parts = append(parts, stepPrompts...)
 	var out []string
 	for _, p := range parts {
 		if p = strings.TrimSpace(p); p != "" {
@@ -53,6 +54,16 @@ func BuildPrompt(extra, ticketText, handoff, profilePrompt string, optionPrompts
 		}
 	}
 	return strings.Join(out, "\n\n")
+}
+
+// chatStepPrompt is the prompt of the profile's chat step whose key is kind.
+func chatStepPrompt(p config.Profile, kind string) string {
+	for _, st := range p.Steps {
+		if st.Type == config.StepChat && st.Key() == kind {
+			return st.Prompt
+		}
+	}
+	return ""
 }
 
 // HandoffFile is where agents write a ticket's handoff note.
@@ -101,7 +112,7 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 		}
 	}
 	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Dir: dir, Options: r.Options, Created: time.Now()}
-	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, r.StepPrompt)
+	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	promptFile := filepath.Join(tdir, "chats", c.ID, "prompt.md")
 	if err := os.MkdirAll(filepath.Dir(promptFile), 0o700); err != nil {
 		return c, err

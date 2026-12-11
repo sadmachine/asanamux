@@ -280,3 +280,22 @@ func TestResumeNeedsSession(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestStartAddsChatStepPrompt(t *testing.T) {
+	e := setup(t, state.Ticket{ID: "42", Branch: "fix/42"})
+	e.starter.Cfg.Profiles[0].Steps[0].Prompt = "Commit when done."
+	prompt := func(kind string) string {
+		t.Helper()
+		if _, err := e.starter.Start(context.Background(), StartRequest{TicketID: "42", Kind: kind, Provider: "codex", StepPrompt: "step"}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(flagValue(e.respawn(t).Argv, "-e", "ASANAMUX_PROMPT="))
+		return string(b)
+	}
+	if got := prompt(state.KindFix); !strings.HasSuffix(got, "Profile rules.\n\nCommit when done.\n\nstep") {
+		t.Errorf("fix chat prompt %q", got)
+	}
+	if got := prompt(state.KindExplore); strings.Contains(got, "Commit when done.") {
+		t.Errorf("explore chat got the fix step prompt: %q", got)
+	}
+}

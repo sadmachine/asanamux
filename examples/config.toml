@@ -70,6 +70,8 @@ prompt = "After creating the branch, run `ops sync-db --full --env=prod && ops h
 [[profiles.steps]]
 type = "chat"
 name = "fix"
+# Added to every fix chat, so its work is committed and ready for review.
+prompt = """When the fix is complete, commit it without asking first. Commit to the ticket branch in each repository you changed, following that repository's commit conventions (AGENTS.md, CLAUDE.md, CONTRIBUTING.md) or, where it has none, your usual practice. Do not push."""
 
 [[profiles.steps]]
 type = "review"

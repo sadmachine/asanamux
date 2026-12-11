@@ -87,7 +87,7 @@ exits 0 in its repo. Step types:
 
 | Type | What it does | Done when |
 | --- | --- | --- |
-| `chat` | an agent works on the ticket | you mark it with `x` |
+| `chat` | an agent works on the ticket; `prompt` is added to every chat of the same name, such as `fix` | you mark it with `x` |
 | `review` | lists every commit across the touched repos for Hunk | every commit is reviewed |
 | `agent` | sends `prompt` to the newest fix chat (or starts one) and presses Enter | `check` exits 0 (checked every minute) |
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
