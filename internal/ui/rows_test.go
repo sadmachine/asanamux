@@ -16,8 +16,14 @@ func describe(rows []Row) string {
 			parts = append(parts, "#"+r.Text)
 		case TicketRow:
 			parts = append(parts, "T"+r.TicketID)
+		case ChatsHeader:
+			parts = append(parts, "L")
 		case ChatRow:
-			parts = append(parts, "C"+r.ChatID)
+			if r.Nested {
+				parts = append(parts, ">C"+r.ChatID)
+			} else {
+				parts = append(parts, "C"+r.ChatID)
+			}
 		case StepRow:
 			parts = append(parts, "S"+r.StepKey)
 		case CommitRow:
@@ -49,7 +55,7 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 		"4": {Group: workflow.NeedsYou},
 	}
 	got := describe(BuildRows(tickets, views, nil, nil))
-	want := "#needs you T3 Sfix Sreview #working T1 Cc1 Sfix #done T2"
+	want := "#needs you T3 Sfix Sreview #working T1 Sfix L Cc1 #done T2"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -69,5 +75,14 @@ func TestBuildRowsHidesHiddenSteps(t *testing.T) {
 	got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": v}, nil, nil))
 	if got != "#needs you T1 Sfix" {
 		t.Fatal(got)
+	}
+}
+
+func TestBuildRowsNestsChatsUnderMatchingStep(t *testing.T) {
+	chats := []state.Chat{{ID: "c1", Kind: "fix"}, {ID: "c2", Kind: "explore"}, {ID: "c3", Kind: "fix"}, {ID: "c4", Kind: "review"}}
+	v := workflow.View{Group: workflow.Working, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Hidden: true}}}
+	got := describe(BuildRows([]state.Ticket{{ID: "1", Chats: chats}}, map[string]workflow.View{"1": v}, nil, nil))
+	if want := "#working T1 Sfix >Cc1 >Cc3 L Cc2 Cc4"; got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }

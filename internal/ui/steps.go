@@ -58,7 +58,7 @@ func (m *Model) runStep(ticketID, key string) tea.Cmd {
 	}
 	switch cfg.Type {
 	case config.StepChat:
-		m.status = key + ": mark it done with x once the agent has finished"
+		m.status = key + ": start a chat with c, then mark it done with x"
 		return nil
 	case config.StepReview:
 		m.openReview(ticketID)
@@ -91,8 +91,8 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 	return m.refresh()
 }
 
-// showStep shows a running command's pane, starts a ready step, or falls
-// back to the summary.
+// showStep shows a running command's pane, else the step's newest chat,
+// starts a ready step, or falls back to the summary.
 func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 	sv, _, ok := m.stepView(r.TicketID, r.StepKey)
 	if !ok {
@@ -102,6 +102,11 @@ func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 	if p := t.Steps[r.StepKey].Pane; p != "" && m.alive(p) || p != "" && m.panes[p].Dead {
 		m.display(p)
 		return nil, true
+	}
+	for i := len(t.Chats) - 1; i >= 0; i-- {
+		if t.Chats[i].Kind == r.StepKey {
+			return m.show(Row{Kind: ChatRow, TicketID: r.TicketID, ChatID: t.Chats[i].ID}), true
+		}
 	}
 	if sv.Status == workflow.Available || sv.Status == workflow.Failed {
 		return m.runStep(r.TicketID, r.StepKey), true

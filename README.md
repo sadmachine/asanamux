@@ -56,13 +56,14 @@ the work pane, so nothing restarts when you switch tickets.
 
 The sidebar groups tickets into **needs you** (an agent waiting, a step
 ready or failed, a draft waiting, or done but unpushed), **working**, and
-**done**.
+**done**. An expanded ticket lists its steps as a checklist; each chat sits
+under the step named after its kind, and other chats follow under `chats`.
 
 | Key | Action |
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row: a chat, a commit in Hunk, a running step, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `enter` | show the row: a chat (and focus its pane), a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
 | `n` | run the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |

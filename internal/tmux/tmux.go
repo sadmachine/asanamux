@@ -194,6 +194,12 @@ func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
 	return panes, nil
 }
 
+// Focus makes pane the active pane of its window.
+func (c Client) Focus(ctx context.Context, pane string) error {
+	_, err := c.tmux(ctx, nil, "select-pane", "-t", pane)
+	return err
+}
+
 // Kill closes a pane.
 func (c Client) Kill(ctx context.Context, pane string) error {
 	_, err := c.tmux(ctx, nil, "kill-pane", "-t", pane)

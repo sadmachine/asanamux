@@ -270,3 +270,24 @@ func pressRun(m *Model, key string) {
 		m.Update(cmd())
 	}
 }
+
+func TestEnterOnChatFocusesIt(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	selectRow(t, m, ChatRow, "c1")
+	press(m, "enter")
+	press(m, "enter")
+	if got := ft.called("tmux select-pane"); len(got) != 2 || got[0] != "tmux select-pane -t %9" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestEnterOnTicketKeepsSidebarFocus(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
+	selectRow(t, m, TicketRow, "42")
+	press(m, "enter")
+	if got := ft.called("tmux select-pane"); len(got) != 0 {
+		t.Fatalf("%v", got)
+	}
+}

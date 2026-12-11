@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,5 +84,37 @@ func TestDismissDraft(t *testing.T) {
 	s, _ := m.deps.Store.Load()
 	if s.Ticket("42").Draft {
 		t.Fatal("draft badge not dismissed")
+	}
+}
+
+func chatStepModel(t *testing.T, chats ...state.Chat) (*Model, *fakeTmux) {
+	t.Helper()
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%8": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "p", Repo: t.TempDir(), Chats: chats})
+	m.deps.Cfg.Profiles = []config.Profile{{Name: "p", Steps: []config.Step{{Type: "chat", Name: "fix"}}}}
+	m.evaluate()
+	return m, ft
+}
+
+func TestEnterOnStepOpensNewestChat(t *testing.T) {
+	m, ft := chatStepModel(t, state.Chat{ID: "c1", Kind: "fix", Pane: "%8"}, state.Chat{ID: "c2", Kind: "fix", Pane: "%9"})
+	selectRow(t, m, StepRow, "fix")
+	press(m, "enter")
+	if got := ft.called("tmux swap-pane"); len(got) != 1 || got[0] != "tmux swap-pane -d -s %9 -t %2" {
+		t.Fatalf("%v", got)
+	}
+}
+
+func TestStepsRenderAsChecklistWithChatsNested(t *testing.T) {
+	m, _ := chatStepModel(t, state.Chat{ID: "c1", Kind: "fix", Provider: "claude", Pane: "%8"}, state.Chat{ID: "c2", Kind: "explore", Provider: "codex", Pane: "%9"})
+	m.width = 60
+	view := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(m.View().Content, "")
+	for _, want := range []string{"[ ] fix", "◐ claude", "chats", "◐ explore · codex"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q in view:\n%s", want, view)
+		}
+	}
+	if strings.Contains(view, "◐ fix") {
+		t.Fatalf("nested chat repeats its kind:\n%s", view)
 	}
 }

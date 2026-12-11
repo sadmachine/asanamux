@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -145,7 +146,7 @@ func (m *Model) rebuild() {
 // move steps the cursor one row up (-1) or down (1), skipping group
 // headers; 0 moves it off a header onto the nearest row.
 func (m *Model) move(delta int) {
-	ok := func(i int) bool { return i >= 0 && i < len(m.rows) && m.rows[i].Kind != GroupHeader }
+	ok := func(i int) bool { return i >= 0 && i < len(m.rows) && selectable(m.rows[i]) }
 	if delta == 0 {
 		for i := m.cursor; i < len(m.rows); i++ {
 			if ok(i) {
@@ -274,7 +275,7 @@ func (m *Model) key(k string) tea.Cmd {
 }
 
 func (m *Model) selected() (Row, bool) {
-	if m.cursor < len(m.rows) && m.rows[m.cursor].Kind != GroupHeader {
+	if m.cursor < len(m.rows) && selectable(m.rows[m.cursor]) {
 		return m.rows[m.cursor], true
 	}
 	return Row{}, false
@@ -322,23 +323,29 @@ func (m *Model) show(r Row) tea.Cmd {
 			return cmd
 		}
 	}
-	target := ""
 	if r.Kind == ChatRow {
 		if c := m.chat(t, r.ChatID); c != nil {
 			if m.alive(c.Pane) {
-				target = c.Pane
+				m.showChat(c.Pane)
+				return nil
 			} else if m.resumable(*c) {
 				return m.resumeChat(t.ID, c.ID)
 			}
 		}
 	}
-	if target == "" {
-		target = m.summaryPane(t.ID)
-	}
-	if target != "" {
+	if target := m.summaryPane(t.ID); target != "" {
 		m.display(target)
 	}
 	return nil
+}
+
+// showChat displays a chat's pane and moves focus to it, so the user can
+// type to the agent straight away.
+func (m *Model) showChat(pane string) {
+	m.display(pane)
+	if m.shown == pane {
+		m.fail(m.deps.Tmux.Focus(context.Background(), pane))
+	}
 }
 
 func (m *Model) resumable(c state.Chat) bool {
@@ -411,7 +418,7 @@ func (m *Model) View() tea.View {
 	lines := make([]string, 0, len(m.rows))
 	for i, r := range m.rows {
 		line := m.renderRow(r)
-		if i == m.cursor && r.Kind != GroupHeader {
+		if i == m.cursor && selectable(r) {
 			line = selected.Render(pad(stripTo(line, m.width), m.width))
 		}
 		lines = append(lines, line)
@@ -461,11 +468,20 @@ func (m *Model) renderRow(r Row) string {
 			badge = muted.Render(" " + strings.Join(v.Labels, " + "))
 		}
 		return " " + muted.Render(arrow+" "+t.ID) + " " + truncate(t.Title, m.width-len(t.ID)-6) + badge
+	case ChatsHeader:
+		return "       " + muted.Render("chats")
 	case ChatRow:
 		t := m.ticket(r.TicketID)
 		c := m.chat(t, r.ChatID)
 		marker, text, style := m.chatStatus(*c)
-		return "     " + style(marker) + " " + fmt.Sprintf("%-9s ", c.Kind) + style(text)
+		label := c.Kind
+		if r.Nested {
+			label = c.Provider
+		} else if c.Provider != "" {
+			label += " · " + c.Provider
+		}
+		label = fmt.Sprintf("%-7s ", label)
+		return "       " + style(marker) + " " + label + style(truncate(text, m.width-9-utf8.RuneCountInString(label)))
 	case CommitRow:
 		return m.renderCommit(r)
 	case StepRow:
@@ -495,18 +511,18 @@ func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...str
 }
 
 func (m *Model) renderStep(s workflow.StepView) string {
-	marker, style := "○", muted.Render
+	marker, style := "[ ]", muted.Render
 	switch s.Status {
 	case workflow.Done:
-		marker, style = "✓", okStyle.Render
+		marker, style = "[x]", okStyle.Render
 	case workflow.Available:
-		marker, style = "○", func(v ...string) string { return strings.Join(v, "") }
+		style = func(v ...string) string { return strings.Join(v, "") }
 	case workflow.Running:
-		marker, style = "◐", working.Render
+		marker, style = "[~]", working.Render
 	case workflow.Failed:
-		marker, style = "✗", errStyle.Render
+		marker, style = "[!]", errStyle.Render
 	case workflow.Skipped:
-		marker = "–"
+		marker = "[-]"
 	}
 	text := s.Key
 	if s.Detail != "" {
