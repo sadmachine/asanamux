@@ -42,6 +42,8 @@ func (c Cleaner) profile(t state.Ticket) config.Profile {
 // Eligible reports whether a ticket's worktree is clean and its branch is
 // merged into cleanup.merged_into in every repo (or a merge request for that
 // repo is merged). When not, it says why. Any failed fetch blocks removal.
+// The branch must have commits (or a merged request) in at least one repo: a
+// new branch sits inside merged_into but holds no work yet.
 func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) (bool, string, error) {
 	if t.Worktree == "" || t.Branch == "" {
 		return false, "no worktree", nil
@@ -69,6 +71,7 @@ func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) 
 			return false, "uncommitted changes in " + rel(repo), nil
 		}
 	}
+	worked := false
 	for _, repo := range repos {
 		if !c.Git.HasBranch(ctx, repo, t.Branch) {
 			continue
@@ -77,9 +80,14 @@ func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) 
 		if err != nil {
 			return false, fmt.Sprintf("cannot check %s against %s: %v", rel(repo), into, err), nil
 		}
-		if !ok && !prMerged(merged, t.ID, repo) {
+		byPR := prMerged(merged, t.ID, repo)
+		if !ok && !byPR {
 			return false, fmt.Sprintf("not merged into %s in %s", into, rel(repo)), nil
 		}
+		worked = worked || byPR || c.Git.Moved(ctx, repo, t.Branch)
+	}
+	if !worked {
+		return false, "no commits yet", nil
 	}
 	return true, "", nil
 }

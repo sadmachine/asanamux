@@ -184,3 +184,18 @@ func TestCandidatesSkipArchivedAndWorktreeless(t *testing.T) {
 		t.Fatalf("%+v", cands)
 	}
 }
+
+// A new branch with no commits sits inside release, but holds no work yet,
+// even once pushed to set its upstream.
+func TestNotEligibleNewBranch(t *testing.T) {
+	f := setup(t)
+	wt := filepath.Join(t.TempDir(), "new")
+	gittest.Git(t, f.repo, "worktree", "add", "-q", "-b", "fix/2", wt, "origin/release")
+	gittest.Git(t, wt, "push", "-q", "-u", "origin", "fix/2")
+	wt, _ = filepath.EvalSymlinks(wt)
+	tk := state.Ticket{ID: "2", Branch: "fix/2", Repo: f.repo, Worktree: wt, Profile: "default"}
+	ok, why, _ := f.c.Eligible(context.Background(), tk, nil)
+	if ok || !strings.Contains(why, "no commits") {
+		t.Fatalf("%v %q", ok, why)
+	}
+}

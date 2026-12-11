@@ -106,7 +106,9 @@ change from those repos, shown on the ticket and available to prompts as
 
 Every `cleanup.interval`, asanamux offers to remove worktrees that are
 clean and merged into `cleanup.merged_into` in every touched repo (or
-whose merge request is merged). It never deletes branches.
+whose merge request is merged). The branch must have moved since it was
+created in at least one repo, so a new worktree with no commits yet is
+never offered. It never deletes branches.
 
 ## Config
 

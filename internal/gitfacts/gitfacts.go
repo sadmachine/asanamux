@@ -136,6 +136,18 @@ func (g Git) Merged(ctx context.Context, repo, branch, into string) (bool, error
 	return false, fmt.Errorf("git merge-base in %s: %s", repo, strings.TrimSpace(r.Stderr))
 }
 
+// Moved reports whether branch has moved since it was created: its tip
+// differs from the oldest entry in its reflog. A new branch with no commits
+// has not. With no reflog to go by, it reports true.
+func (g Git) Moved(ctx context.Context, repo, branch string) bool {
+	out, err := g.out(ctx, repo, "reflog", "show", "--format=%H", "refs/heads/"+branch, "--")
+	shas := strings.Fields(out)
+	if err != nil || len(shas) == 0 {
+		return true
+	}
+	return shas[0] != shas[len(shas)-1]
+}
+
 // HasBranch reports whether repo has a local branch named branch.
 func (g Git) HasBranch(ctx context.Context, repo, branch string) bool {
 	return g.hasRef(ctx, repo, "refs/heads/"+branch)
