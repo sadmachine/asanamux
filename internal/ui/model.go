@@ -406,13 +406,18 @@ func (m *Model) display(pane string) {
 	m.shown = pane
 }
 
-// View renders the sidebar, or the open dialog.
+// View renders the sidebar, with the open dialog floating over it.
 func (m *Model) View() tea.View {
+	body := m.sidebarView()
 	if m.dialog != nil {
-		v := tea.NewView(m.dialogView())
-		v.AltScreen = true
-		return v
+		body = m.dialogView(body)
 	}
+	v := tea.NewView(body)
+	v.AltScreen = true
+	return v
+}
+
+func (m *Model) sidebarView() string {
 	var b strings.Builder
 	active := 0
 	for _, t := range m.st.Tickets {
@@ -448,9 +453,7 @@ func (m *Model) View() tea.View {
 		foot = warn.Render(" " + truncate(m.status, m.width-1))
 	}
 	b.WriteString("\n" + foot)
-	v := tea.NewView(b.String())
-	v.AltScreen = true
-	return v
+	return b.String()
 }
 
 func (m *Model) renderRow(r Row) string {

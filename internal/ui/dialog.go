@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 // dialog is a modal form drawn over the zoomed sidebar.
@@ -26,10 +27,18 @@ func (m *Model) closeDialog() {
 	m.fail(m.deps.Tmux.Zoom(context.Background(), m.deps.SidebarPane, false))
 }
 
-func (m *Model) dialogView() string {
-	box := lipgloss.NewStyle().Border(m.sym.border).BorderForeground(lipgloss.Color("4")).Padding(0, 1)
-	body := box.Render(m.dialog.render(min(64, max(30, m.width-6)), m.sym))
-	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
+func (m *Model) dialogView(under string) string {
+	style := lipgloss.NewStyle().Border(m.sym.border).BorderForeground(lipgloss.Color("4")).Padding(0, 1)
+	box := style.Render(m.dialog.render(min(64, max(30, m.width-6)), m.sym))
+	x := max((m.width-lipgloss.Width(box))/2, 0)
+	y := max((m.height-lipgloss.Height(box))/2, 0)
+	// Float the dialog over the sidebar, faded so the dialog stands out.
+	canvas := lipgloss.NewCanvas(m.width, m.height).Compose(lipgloss.NewCompositor(
+		lipgloss.NewLayer(muted.Render(ansi.Strip(under))),
+		lipgloss.NewLayer(box).X(x).Y(y).Z(1),
+	))
+	// Canvas trims trailing blanks; restore the full height.
+	return lipgloss.NewStyle().Height(m.height).Render(canvas.Render())
 }
 
 // textField is a one-line text input.
