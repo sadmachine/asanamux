@@ -303,12 +303,12 @@ func TestEnterOnChatFocusesIt(t *testing.T) {
 	}
 }
 
-func TestEnterOnTicketKeepsSidebarFocus(t *testing.T) {
+func TestEnterOnTicketFocusesSummary(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
 	selectRow(t, m, TicketRow, "42")
 	press(m, "enter")
-	if got := ft.called("tmux select-pane"); len(got) != 0 {
+	if got := ft.called("tmux select-pane"); len(got) != 1 || got[0] != "tmux select-pane -t "+m.summary["42"] {
 		t.Fatalf("%v", got)
 	}
 }

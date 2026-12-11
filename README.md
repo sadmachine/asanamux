@@ -63,7 +63,7 @@ under the step named after its kind, and other chats follow under `chats`.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row: a chat (and focus its pane), a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
 | `n` | run the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |

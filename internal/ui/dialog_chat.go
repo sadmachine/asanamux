@@ -197,6 +197,6 @@ func (m *Model) chatStarted(msg chatStartedMsg) tea.Cmd {
 	}
 	m.status = ""
 	m.panes[msg.chat.Pane] = paneAlive
-	m.showChat(msg.chat.Pane)
+	m.showFocused(msg.chat.Pane)
 	return m.refresh()
 }

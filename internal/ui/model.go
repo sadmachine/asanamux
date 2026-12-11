@@ -306,9 +306,9 @@ func (m *Model) alive(pane string) bool {
 	return pane != "" && ok && !info.Dead
 }
 
-// show swaps the row's pane into the work slot: a live chat's own pane, else
-// the ticket's summary pane. A commit opens in Hunk, and a stopped chat
-// that can resume is resumed.
+// show swaps the row's pane into the work slot and focuses it: a live chat's
+// own pane, else the ticket's summary pane. A commit opens in Hunk, and a
+// stopped chat that can resume is resumed.
 func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
 	if t == nil {
@@ -317,6 +317,7 @@ func (m *Model) show(r Row) tea.Cmd {
 	m.syncPanes()
 	if r.Kind == CommitRow {
 		m.openCommit(r.TicketID, r.SHA)
+		m.focus(m.hunk[r.TicketID].pane)
 		return nil
 	}
 	if r.Kind == StepRow {
@@ -327,7 +328,7 @@ func (m *Model) show(r Row) tea.Cmd {
 	if r.Kind == ChatRow {
 		if c := m.chat(t, r.ChatID); c != nil {
 			if m.alive(c.Pane) {
-				m.showChat(c.Pane)
+				m.showFocused(c.Pane)
 				return nil
 			} else if m.resumable(*c) {
 				return m.resumeChat(t.ID, c.ID)
@@ -335,16 +336,21 @@ func (m *Model) show(r Row) tea.Cmd {
 		}
 	}
 	if target := m.summaryPane(t.ID); target != "" {
-		m.display(target)
+		m.showFocused(target)
 	}
 	return nil
 }
 
-// showChat displays a chat's pane and moves focus to it, so the user can
-// type to the agent straight away.
-func (m *Model) showChat(pane string) {
+// showFocused displays pane and moves focus to it, so the user can work in
+// it straight away.
+func (m *Model) showFocused(pane string) {
 	m.display(pane)
-	if m.shown == pane {
+	m.focus(pane)
+}
+
+// focus moves tmux focus to pane when it is in the work slot.
+func (m *Model) focus(pane string) {
+	if pane != "" && m.shown == pane {
 		m.fail(m.deps.Tmux.Focus(context.Background(), pane))
 	}
 }

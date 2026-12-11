@@ -54,6 +54,17 @@ func TestEnterCommitOpensHunkThenReloads(t *testing.T) {
 	}
 }
 
+// enter focuses the Hunk window; ] moves on from the sidebar, keeping focus.
+func TestEnterCommitFocusesHunk(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	press(m, "]")
+	if got := ft.called("tmux select-pane"); len(got) != 1 || got[0] != "tmux select-pane -t "+m.shown {
+		t.Fatalf("%v", got)
+	}
+}
+
 // After a sidebar restart, the Hunk window left open on the repo is reused,
 // not joined by a second one.
 func TestEnterCommitReusesHunkAfterRestart(t *testing.T) {

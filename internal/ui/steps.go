@@ -86,7 +86,7 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 	m.status = ""
 	if msg.pane != "" {
 		m.panes[msg.pane] = paneAlive
-		m.display(msg.pane)
+		m.showFocused(msg.pane)
 	}
 	return m.refresh()
 }
@@ -100,7 +100,7 @@ func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 	}
 	t := m.ticket(r.TicketID)
 	if p := t.Steps[r.StepKey].Pane; p != "" && m.alive(p) || p != "" && m.panes[p].Dead {
-		m.display(p)
+		m.showFocused(p)
 		return nil, true
 	}
 	for i := len(t.Chats) - 1; i >= 0; i-- {
