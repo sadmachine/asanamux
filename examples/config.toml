@@ -2,6 +2,10 @@
 # state, GitLab merge requests, and a Fuse workflow profile. Copy it to
 # ~/.config/asanamux/config.toml and adjust.
 
+# Glyphs: "nerd" needs a Nerd Font; unset means unicode on a UTF-8 locale,
+# else ascii.
+# symbols = "nerd"
+
 [ticket]
 # Fresh ticket text and comments for new chats, as Markdown.
 show = ["asanamate", "show", "--format", "md", "{id}"]

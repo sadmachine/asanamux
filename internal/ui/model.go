@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -44,6 +44,7 @@ func (d Deps) profile(t state.Ticket) config.Profile {
 // Model is the sidebar's Bubble Tea model.
 type Model struct {
 	deps     Deps
+	sym      symbolSet
 	st       state.State
 	views    map[string]workflow.View
 	repos    map[string][]gitfacts.Repo
@@ -78,7 +79,7 @@ func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Model{deps: d, lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
+	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40}
 }
 
@@ -450,18 +451,18 @@ func (m *Model) renderRow(r Row) string {
 	switch r.Kind {
 	case GroupHeader:
 		style := map[string]func(...string) string{"needs you": warn.Render, "working": working.Render, "done": okStyle.Render}[r.Text]
-		return style(" ── " + r.Text + " " + strings.Repeat("─", max(0, m.width-len(r.Text)-6)))
+		return style(" " + strings.Repeat(m.sym.rule, 2) + " " + r.Text + " " + strings.Repeat(m.sym.rule, max(0, m.width-len(r.Text)-6)))
 	case TicketRow:
 		t := m.ticket(r.TicketID)
-		arrow := "▾"
+		arrow := m.sym.expanded
 		if open, ok := m.expanded[r.TicketID]; ok && !open || !ok && m.views[r.TicketID].Group == workflow.DoneGroup {
-			arrow = "▸"
+			arrow = m.sym.collapsed
 		}
 		badge := ""
 		v := m.views[r.TicketID]
 		switch {
 		case t.Draft:
-			badge = viewing.Render(" ✎ draft")
+			badge = viewing.Render(" " + m.sym.draft + " draft")
 		case len(v.Reasons) > 0:
 			badge = errStyle.Render(" ! " + v.Reasons[0])
 		case len(v.Labels) > 0:
@@ -481,7 +482,7 @@ func (m *Model) renderRow(r Row) string {
 			label += " · " + c.Provider
 		}
 		label = fmt.Sprintf("%-7s ", label)
-		return "       " + style(marker) + " " + label + style(truncate(text, m.width-9-utf8.RuneCountInString(label)))
+		return "       " + style(marker) + " " + label + style(truncate(text, m.width-8-lipgloss.Width(marker+label)))
 	case CommitRow:
 		return m.renderCommit(r)
 	case StepRow:
@@ -497,32 +498,32 @@ func (m *Model) renderRow(r Row) string {
 func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
 	if !m.alive(c.Pane) {
 		if m.resumable(c) {
-			return "○", "stopped · resumable", warn.Render
+			return m.sym.states["stopped"], "stopped · resumable", warn.Render
 		}
-		return "○", "ended", muted.Render
+		return m.sym.states["stopped"], "ended", muted.Render
 	}
 	switch s := m.agents[c.ID].State; s {
 	case agentsrc.Working:
-		return "◐", s, working.Render
+		return m.sym.states[s], s, working.Render
 	case agentsrc.Waiting, agentsrc.Idle, agentsrc.Completed:
-		return "◆", s, warn.Render
+		return m.sym.states[s], s, warn.Render
 	}
-	return "◐", "running", muted.Render
+	return m.sym.states["unknown"], "running", muted.Render
 }
 
 func (m *Model) renderStep(s workflow.StepView) string {
-	marker, style := "[ ]", muted.Render
+	marker, style := m.sym.open, muted.Render
 	switch s.Status {
 	case workflow.Done:
-		marker, style = "[x]", okStyle.Render
+		marker, style = m.sym.done, okStyle.Render
 	case workflow.Available:
 		style = func(v ...string) string { return strings.Join(v, "") }
 	case workflow.Running:
-		marker, style = "[~]", working.Render
+		marker, style = m.sym.running, working.Render
 	case workflow.Failed:
-		marker, style = "[!]", errStyle.Render
+		marker, style = m.sym.failed, errStyle.Render
 	case workflow.Skipped:
-		marker = "[-]"
+		marker = m.sym.skipped
 	}
 	text := s.Key
 	if s.Detail != "" {

@@ -119,3 +119,42 @@ func TestExampleConfigLoads(t *testing.T) {
 		t.Fatalf("%+v", c.Profiles)
 	}
 }
+
+func TestSymbolSet(t *testing.T) {
+	env := func(kv ...string) func(string) string {
+		return func(k string) string {
+			for i := 0; i+1 < len(kv); i += 2 {
+				if kv[i] == k {
+					return kv[i+1]
+				}
+			}
+			return ""
+		}
+	}
+	cases := []struct {
+		set  string
+		env  func(string) string
+		want string
+	}{
+		{"nerd", env("LANG", "C"), SymbolsNerd},
+		{"", env("LANG", "en_US.UTF-8"), SymbolsUnicode},
+		{"", env("LC_ALL", "C", "LANG", "en_US.UTF-8"), SymbolsASCII},
+		{"", env("LC_CTYPE", "en_US.utf8"), SymbolsUnicode},
+		{"", env(), SymbolsASCII},
+	}
+	for _, c := range cases {
+		if got := (Config{Symbols: c.set}).SymbolSet(c.env); got != c.want {
+			t.Errorf("SymbolSet(%q) = %q, want %q", c.set, got, c.want)
+		}
+	}
+}
+
+func TestLoadRejectsUnknownSymbols(t *testing.T) {
+	if _, err := Load(writeConfig(t, `symbols = "emoji"`)); err == nil || !strings.Contains(err.Error(), "symbols") {
+		t.Fatalf("err = %v", err)
+	}
+	c, err := Load(writeConfig(t, `symbols = "nerd"`))
+	if err != nil || c.Symbols != SymbolsNerd {
+		t.Fatalf("%v %q", err, c.Symbols)
+	}
+}

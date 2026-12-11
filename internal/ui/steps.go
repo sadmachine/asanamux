@@ -194,6 +194,6 @@ func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *markDialog) render(int) string {
+func (d *markDialog) render(int, symbolSet) string {
 	return accent.Render("Mark "+d.key) + "\n\n" + muted.Render("d done  s skip  c clear  esc cancel")
 }

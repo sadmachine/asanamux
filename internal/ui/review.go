@@ -220,9 +220,9 @@ func (m *Model) renderCommit(r Row) string {
 			subject = c.Subject
 		}
 	}
-	mark := warn.Render("●")
+	mark := warn.Render(m.sym.open)
 	if t := m.ticket(r.TicketID); t != nil && slices.Contains(t.Reviewed, r.SHA) {
-		mark = okStyle.Render("✓")
+		mark = okStyle.Render(m.sym.done)
 	}
 	label := truncate(filepath.Base(repo.Path), 9)
 	line := fmt.Sprintf("       %-9s %s %s ", label, mark, accent.Render(r.SHA[:min(7, len(r.SHA))]))
@@ -250,7 +250,7 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *noteDialog) render(width int) string {
+func (d *noteDialog) render(width int, sym symbolSet) string {
 	return accent.Render("Review note") + "\n\n" + truncate(d.text.String(), width-2) + muted.Render("▏") +
 		"\n\n" + muted.Render("enter paste into the fix chat  esc cancel")
 }

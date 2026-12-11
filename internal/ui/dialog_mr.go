@@ -48,13 +48,13 @@ func (d *mrDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *mrDialog) render(width int) string {
+func (d *mrDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(accent.Render("Open merge requests · "+d.ticketID) + "\n\n  Target branch\n")
 	for i, t := range d.targets {
 		line := "    " + t
 		if i == d.pick {
-			line = accent.Render("  ▶ " + t)
+			line = accent.Render("  " + sym.cursor + " " + t)
 		}
 		if i == 0 {
 			line += muted.Render("   default")

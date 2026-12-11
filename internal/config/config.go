@@ -16,7 +16,8 @@ import (
 
 // Config is the whole config file.
 type Config struct {
-	Ticket struct {
+	Symbols string `toml:"symbols"`
+	Ticket  struct {
 		Show []string `toml:"show"`
 	} `toml:"ticket"`
 	Comment struct {
@@ -165,6 +166,31 @@ func Path() (string, error) {
 	return filepath.Join(dir, "asanamux", "config.toml"), nil
 }
 
+// Symbol sets, from most to least capable terminal font.
+const (
+	SymbolsNerd    = "nerd"
+	SymbolsUnicode = "unicode"
+	SymbolsASCII   = "ascii"
+)
+
+// SymbolSet returns the symbol set to use. When none is configured it is
+// unicode if the locale is UTF-8, else ascii; nerd is opt-in, since no
+// terminal reports its font.
+func (c Config) SymbolSet(getenv func(string) string) string {
+	if c.Symbols != "" {
+		return c.Symbols
+	}
+	for _, k := range []string{"LC_ALL", "LC_CTYPE", "LANG"} {
+		if v := strings.ToLower(getenv(k)); v != "" {
+			if strings.Contains(v, "utf-8") || strings.Contains(v, "utf8") {
+				return SymbolsUnicode
+			}
+			return SymbolsASCII
+		}
+	}
+	return SymbolsASCII
+}
+
 // Load reads the config at path on top of Default. A missing file gives the
 // defaults; an unknown key or invalid value is an error naming the key.
 func Load(path string) (Config, error) {
@@ -202,6 +228,11 @@ func Load(path string) (Config, error) {
 }
 
 func (c Config) validate() error {
+	switch c.Symbols {
+	case "", SymbolsNerd, SymbolsUnicode, SymbolsASCII:
+	default:
+		return fmt.Errorf("symbols: %q is not nerd, unicode, or ascii", c.Symbols)
+	}
 	if c.Sidebar.Width < 20 {
 		return errors.New("sidebar.width: want at least 20")
 	}

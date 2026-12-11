@@ -28,7 +28,7 @@ func TestMRDialogDefaultFirst(t *testing.T) {
 		t.Fatalf("dialog %T, status %q", m.dialog, m.status)
 	}
 	view := m.View().Content
-	for _, want := range []string{"▶ next", "default", "Opens 2 merge requests", "cpa-tech", "fix/42 → next"} {
+	for _, want := range []string{"> next", "default", "Opens 2 merge requests", "cpa-tech", "fix/42 → next"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q in\n%s", want, view)
 		}

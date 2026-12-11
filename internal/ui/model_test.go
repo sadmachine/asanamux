@@ -75,7 +75,9 @@ func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, 
 		t.Fatal(err)
 	}
 	run := &cmdrun.Fake{Reply: ft.reply}
-	d := Deps{Cfg: config.Default(), Store: st, Tmux: tmux.Client{Run: run}, Run: run, Git: gitfacts.Git{Run: run}, Self: "/bin/asanamux", SidebarPane: "%1"}
+	cfg := config.Default()
+	cfg.Symbols = config.SymbolsASCII
+	d := Deps{Cfg: cfg, Store: st, Tmux: tmux.Client{Run: run}, Run: run, Git: gitfacts.Git{Run: run}, Self: "/bin/asanamux", SidebarPane: "%1"}
 	m := New(d)
 	m.shown = "%2"
 	m.apply(d.snapshot(context.Background(), false, nil))
@@ -153,6 +155,7 @@ func TestStoppedChatResumable(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude"}}})
 	m.deps.Cfg.Agent.Providers = map[string]config.Provider{"claude": {Command: []string{"claude"}, Resume: []string{"claude", "--resume", "{session_id}"}}}
+	m.width = 50 // ascii markers are three cells wide
 	if !strings.Contains(m.View().Content, "stopped · resumable") {
 		t.Fatalf("view:\n%s", m.View().Content)
 	}

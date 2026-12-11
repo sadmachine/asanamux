@@ -162,14 +162,14 @@ func (d *cleanupDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *cleanupDialog) render(width int) string {
+func (d *cleanupDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(accent.Render("Remove merged worktrees") + "\n")
 	b.WriteString(muted.Render("Clean, and merged in every repo") + "\n\n")
 	for i, c := range d.cands {
-		line := fmt.Sprintf("%s %s %s  %s", checkbox(d.checked[i]), c.TicketID, truncate(c.Title, 24), muted.Render(truncate(c.Worktree, max(10, width-40))))
+		line := fmt.Sprintf("%s %s %s  %s", sym.check(d.checked[i]), c.TicketID, truncate(c.Title, 24), muted.Render(truncate(c.Worktree, max(10, width-40))))
 		if i == d.cursor {
-			line = accent.Render("▶ ") + line
+			line = accent.Render(sym.cursor+" ") + line
 		} else {
 			line = "  " + line
 		}

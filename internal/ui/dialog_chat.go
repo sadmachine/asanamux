@@ -117,7 +117,7 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *chatDialog) render(width int) string {
+func (d *chatDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(accent.Render("New chat · "+truncate(d.title, width-12)) + "\n\n")
 	focus := d.fields()[d.focus]
@@ -129,7 +129,7 @@ func (d *chatDialog) render(width int) string {
 	line := func(id, label, value string) {
 		cursor := "  "
 		if id == focus {
-			cursor = accent.Render("▶ ")
+			cursor = accent.Render(sym.cursor + " ")
 		}
 		fmt.Fprintf(&b, "%s%-*s %s\n", cursor, labelWidth, truncate(label, labelWidth), value)
 	}
@@ -141,10 +141,10 @@ func (d *chatDialog) render(width int) string {
 	line("provider", "Agent", provider)
 	line("extra", "Extra context", d.extra.String()+muted.Render("▏"))
 	if d.handoff != nil {
-		line("handoff", "Include handoff", checkbox(*d.handoff))
+		line("handoff", "Include handoff", sym.check(*d.handoff))
 	}
 	for _, o := range d.options {
-		line("opt:"+o.ID, o.Label, checkbox(d.values[o.ID]))
+		line("opt:"+o.ID, o.Label, sym.check(d.values[o.ID]))
 	}
 	b.WriteString("\n" + muted.Render("enter start  tab next  space toggle  esc cancel"))
 	return b.String()

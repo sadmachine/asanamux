@@ -128,6 +128,7 @@ element, and a leading `~/` becomes your home directory.
 | `workspace.create` | create or find the ticket worktree and print its path last; gets `ASANAMUX_REPO` and `ASANAMUX_BRANCH` |
 | `workspace.remove` | remove a worktree (default `git -C {repo} worktree remove {path}`) |
 | `cleanup.interval`, `cleanup.merged_into` | how often to look for merged worktrees, and the ref they must be merged into |
+| `symbols` | `nerd` (needs a [Nerd Font](https://www.nerdfonts.com)), `unicode`, or `ascii` glyphs, as in asanamate; default `unicode` on a UTF-8 locale, else `ascii` |
 | `sidebar.width` | sidebar columns (default 36) |
 | `keys.<action>` | keys for an action |
 | `[[profiles]]` | `name`, `match`, `base`, `repos`, `env`, `prompt`, `labels`, `options`, `steps` |

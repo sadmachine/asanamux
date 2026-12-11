@@ -12,10 +12,8 @@ import (
 type dialog interface {
 	// handle takes a key; it may close the dialog through m.closeDialog.
 	handle(m *Model, msg tea.KeyPressMsg) tea.Cmd
-	render(width int) string
+	render(width int, sym symbolSet) string
 }
-
-var box = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(lipgloss.Color("4")).Padding(0, 1)
 
 // openDialog zooms the sidebar so the dialog has the whole window.
 func (m *Model) openDialog(d dialog) {
@@ -29,7 +27,8 @@ func (m *Model) closeDialog() {
 }
 
 func (m *Model) dialogView() string {
-	body := box.Render(m.dialog.render(min(64, max(30, m.width-6))))
+	box := lipgloss.NewStyle().Border(m.sym.border).BorderForeground(lipgloss.Color("4")).Padding(0, 1)
+	body := box.Render(m.dialog.render(min(64, max(30, m.width-6)), m.sym))
 	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, body)
 }
 
@@ -52,10 +51,3 @@ func (f *textField) key(msg tea.KeyPressMsg) bool {
 }
 
 func (f *textField) String() string { return string(f.value) }
-
-func checkbox(on bool) string {
-	if on {
-		return okStyle.Render("[x]")
-	}
-	return "[ ]"
-}
