@@ -2,6 +2,9 @@ package ui
 
 import (
 	"context"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +23,7 @@ type fakeTmux struct {
 	mu       sync.Mutex
 	panes    map[string]bool // pane id -> alive
 	failSwap bool
+	hunks    map[string]string // Hunk window pane -> repo
 	next     int
 	calls    []string
 }
@@ -30,7 +34,21 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 	line := strings.Join(c.Argv, " ")
 	f.calls = append(f.calls, line)
 	switch {
+	case c.Argv[0] == "hunk" && c.Argv[2] == "list":
+		var list []string
+		for _, pane := range slices.Sorted(maps.Keys(f.hunks)) {
+			if f.panes[pane] {
+				list = append(list, fmt.Sprintf(`{"sessionId":"h%s","repoRoot":%q,"terminal":{"locations":[{"source":"tmux","paneId":%q}]}}`, pane, f.hunks[pane], pane))
+			}
+		}
+		return cmdrun.Result{Stdout: `{"sessions":[` + strings.Join(list, ",") + `]}`}, nil
 	case c.Argv[0] != "tmux":
+		return cmdrun.Result{}, nil
+	case c.Argv[1] == "respawn-pane" && slices.Contains(c.Argv, "hunk"):
+		if f.hunks == nil {
+			f.hunks = map[string]string{}
+		}
+		f.hunks[c.Argv[4]] = c.Argv[6] // respawn-pane -k -t <pane> -c <dir>
 		return cmdrun.Result{}, nil
 	case c.Argv[1] == "list-panes" && c.Argv[2] == "-a":
 		var b strings.Builder

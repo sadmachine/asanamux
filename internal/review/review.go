@@ -52,15 +52,75 @@ func (h Hunk) hunk(ctx context.Context, args ...string) (string, error) {
 	return r.Stdout, nil
 }
 
-// Reload shows sha in the Hunk window open on repo.
-func (h Hunk) Reload(ctx context.Context, repo, sha string) error {
-	_, err := h.hunk(ctx, "reload", "--repo", repo, "--", "show", sha)
+// Session is one live Hunk window and the tmux pane it runs in.
+type Session struct{ ID, Repo, Pane string }
+
+// Sessions lists the live Hunk windows.
+func (h Hunk) Sessions(ctx context.Context) ([]Session, error) {
+	out, err := h.hunk(ctx, "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	var reply struct {
+		Sessions []struct {
+			SessionID string `json:"sessionId"`
+			RepoRoot  string `json:"repoRoot"`
+			Terminal  struct {
+				Locations []struct {
+					Source string `json:"source"`
+					PaneID string `json:"paneId"`
+				} `json:"locations"`
+			} `json:"terminal"`
+		} `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(out), &reply); err != nil {
+		return nil, fmt.Errorf("hunk session list: %w", err)
+	}
+	var list []Session
+	for _, s := range reply.Sessions {
+		ses := Session{ID: s.SessionID, Repo: s.RepoRoot}
+		for _, l := range s.Terminal.Locations {
+			if l.Source == "tmux" {
+				ses.Pane = l.PaneID
+			}
+		}
+		list = append(list, ses)
+	}
+	return list, nil
+}
+
+// inPane returns the id of the Hunk session running in pane. Hunk's --repo
+// cannot pick between two windows on one repo; the pane can.
+func (h Hunk) inPane(ctx context.Context, pane string) (string, error) {
+	list, err := h.Sessions(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range list {
+		if s.Pane == pane {
+			return s.ID, nil
+		}
+	}
+	return "", fmt.Errorf("no Hunk window in pane %s", pane)
+}
+
+// Reload shows sha in the Hunk window in pane.
+func (h Hunk) Reload(ctx context.Context, pane, sha string) error {
+	id, err := h.inPane(ctx, pane)
+	if err != nil {
+		return err
+	}
+	_, err = h.hunk(ctx, "reload", id, "--", "show", sha)
 	return err
 }
 
-// Context returns what the Hunk window open on repo is showing.
-func (h Hunk) Context(ctx context.Context, repo string) (Location, error) {
-	out, err := h.hunk(ctx, "context", "--repo", repo, "--json")
+// Context returns what the Hunk window in pane is showing.
+func (h Hunk) Context(ctx context.Context, pane string) (Location, error) {
+	id, err := h.inPane(ctx, pane)
+	if err != nil {
+		return Location{}, err
+	}
+	out, err := h.hunk(ctx, "context", id, "--json")
 	if err != nil {
 		return Location{}, err
 	}

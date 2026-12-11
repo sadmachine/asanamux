@@ -37,7 +37,7 @@ func reviewModel(t *testing.T) (*Model, *fakeTmux, *cmdrun.Fake) {
 }
 
 func TestEnterCommitOpensHunkThenReloads(t *testing.T) {
-	m, ft, run := reviewModel(t)
+	m, ft, _ := reviewModel(t)
 	selectRow(t, m, CommitRow, "aaaaaaa1")
 	press(m, "enter")
 	started := ft.called("tmux respawn-pane")
@@ -48,14 +48,26 @@ func TestEnterCommitOpensHunkThenReloads(t *testing.T) {
 	if m.rows[m.cursor].SHA != "bbbbbbb2" {
 		t.Fatal("] did not move to the next commit")
 	}
-	var reload []string
-	for _, c := range run.Recorded() {
-		if c.Argv[0] == "hunk" {
-			reload = append(reload, strings.Join(c.Argv, " "))
-		}
-	}
-	if len(reload) != 1 || !strings.HasSuffix(reload[0], "-- show bbbbbbb2") || len(ft.called("tmux respawn-pane")) != 1 {
+	reload := ft.called("hunk session reload")
+	if len(reload) != 1 || reload[0] != "hunk session reload h"+m.shown+" -- show bbbbbbb2" || len(ft.called("tmux respawn-pane")) != 1 {
 		t.Fatalf("reload %v", reload)
+	}
+}
+
+// After a sidebar restart, the Hunk window left open on the repo is reused,
+// not joined by a second one.
+func TestEnterCommitReusesHunkAfterRestart(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	ft.panes["%5"] = true
+	ft.hunks = map[string]string{"%5": m.ticket("42").Worktree}
+	m.panes["%5"] = tmuxPaneInfo{}
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	if got := ft.called("tmux respawn-pane"); len(got) != 0 {
+		t.Fatalf("opened a second Hunk window: %v", got)
+	}
+	if got := ft.called("hunk session reload"); len(got) != 1 || got[0] != "hunk session reload h%5 -- show aaaaaaa1" || m.shown != "%5" {
+		t.Fatalf("reload %v, shown %q", got, m.shown)
 	}
 }
 

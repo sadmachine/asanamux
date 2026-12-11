@@ -3,6 +3,7 @@ package review
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -39,39 +40,64 @@ func TestNoteText(t *testing.T) {
 	}
 }
 
+// sessionsJSON is `hunk session list --json` with two windows on /repo.
+const sessionsJSON = `{"sessions":[
+ {"sessionId":"s3","repoRoot":"/repo","terminal":{"locations":[{"source":"tty","tty":"/dev/ttys1"},{"source":"tmux","paneId":"%3"}]}},
+ {"sessionId":"s4","repoRoot":"/repo","terminal":{"locations":[{"source":"tmux","paneId":"%4"}]}}]}`
+
+// hunkFake answers session list with sessionsJSON and context with reply.
+func hunkFake(reply string) *cmdrun.Fake {
+	return &cmdrun.Fake{Reply: func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if c.Argv[2] == "list" {
+			return cmdrun.Result{Stdout: sessionsJSON}, nil
+		}
+		return cmdrun.Result{Stdout: reply}, nil
+	}}
+}
+
+func TestSessions(t *testing.T) {
+	got, err := Hunk{Run: hunkFake("")}.Sessions(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Session{{ID: "s3", Repo: "/repo", Pane: "%3"}, {ID: "s4", Repo: "/repo", Pane: "%4"}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestContextParsesFixture(t *testing.T) {
 	fixture, err := os.ReadFile("testdata/context.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) { return cmdrun.Result{Stdout: string(fixture)}, nil }}
-	loc, err := Hunk{Run: f}.Context(context.Background(), "/repo")
+	f := hunkFake(string(fixture))
+	loc, err := Hunk{Run: f}.Context(context.Background(), "%4")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if loc.SHA != "f8fe5fd717c2148d349e3674cbdf8715139dd736" || loc.File != "f.txt" || loc.Line != 1 {
 		t.Fatalf("%+v", loc)
 	}
-	if strings.Join(f.Recorded()[0].Argv, " ") != "hunk session context --repo /repo --json" {
-		t.Fatal(f.Recorded()[0].Argv)
+	if got := strings.Join(f.Recorded()[1].Argv, " "); got != "hunk session context s4 --json" {
+		t.Fatal(got)
 	}
 }
 
-func TestContextNoSession(t *testing.T) {
-	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
-		return cmdrun.Result{ExitCode: 1, Stderr: "No active Hunk session matches"}, nil
-	}}
-	if _, err := (Hunk{Run: f}).Context(context.Background(), "/repo"); err == nil || !strings.Contains(err.Error(), "No active Hunk session") {
+func TestNoSessionInPane(t *testing.T) {
+	_, err := Hunk{Run: hunkFake("")}.Context(context.Background(), "%9")
+	if err == nil || !strings.Contains(err.Error(), "no Hunk window in pane %9") {
 		t.Fatalf("err = %v", err)
 	}
 }
 
-func TestReloadArgv(t *testing.T) {
-	f := &cmdrun.Fake{}
-	if err := (Hunk{Run: f}).Reload(context.Background(), "/repo", "abc"); err != nil {
+// Two windows on one repo: reload targets the one in the given pane.
+func TestReloadTargetsPane(t *testing.T) {
+	f := hunkFake("")
+	if err := (Hunk{Run: f}).Reload(context.Background(), "%4", "abc"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(f.Recorded()[0].Argv, " ") != "hunk session reload --repo /repo -- show abc" {
-		t.Fatal(f.Recorded()[0].Argv)
+	if got := strings.Join(f.Recorded()[1].Argv, " "); got != "hunk session reload s4 -- show abc" {
+		t.Fatal(got)
 	}
 }

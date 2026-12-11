@@ -51,31 +51,49 @@ func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, bool) {
 }
 
 // openCommit shows sha in the ticket's Hunk window, reloading it in place
-// when it is already open on the same repo.
+// when one is already open on the same repo.
 func (m *Model) openCommit(ticketID, sha string) {
 	repo, ok := m.commit(ticketID, sha)
 	if !ok {
 		return
 	}
 	ctx := context.Background()
+	h := review.Hunk{Run: m.deps.Run}
 	hp := m.hunk[ticketID]
-	if m.alive(hp.pane) && hp.repo == repo.Path {
-		if !m.fail(review.Hunk{Run: m.deps.Run}.Reload(ctx, repo.Path, sha)) {
-			m.display(hp.pane)
+	pane := hp.pane
+	if !m.alive(pane) || hp.repo != repo.Path {
+		pane = m.liveHunk(ctx, repo.Path)
+	}
+	if pane != "" {
+		if m.fail(h.Reload(ctx, pane, sha)) {
+			return
 		}
-		return
+	} else {
+		p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: repo.Path, Argv: []string{"hunk", "show", sha}})
+		if m.fail(err) {
+			return
+		}
+		pane = p
+		m.panes[p] = paneAlive
 	}
-	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: repo.Path, Argv: []string{"hunk", "show", sha}})
-	if m.fail(err) {
-		return
-	}
-	m.hunk[ticketID] = hunkPane{pane: p, repo: repo.Path}
-	m.panes[p] = paneAlive
-	m.display(p)
+	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path}
+	m.display(pane)
 	// Close the Hunk window for the other repo only once it is off screen.
-	if hp.pane != "" && hp.pane != m.shown {
+	if hp.pane != "" && hp.pane != pane && hp.pane != m.shown {
 		_ = m.deps.Tmux.Kill(ctx, hp.pane)
 	}
+}
+
+// liveHunk returns the pane of a Hunk window already open on repo, such as
+// one left from before the sidebar restarted, or "" when there is none.
+func (m *Model) liveHunk(ctx context.Context, repo string) string {
+	list, _ := review.Hunk{Run: m.deps.Run}.Sessions(ctx)
+	for _, s := range list {
+		if s.Repo == repo && m.alive(s.Pane) {
+			return s.Pane
+		}
+	}
+	return ""
 }
 
 // openReview opens the ticket's first unreviewed commit, else its first.
@@ -197,7 +215,7 @@ func (m *Model) sendNote(ticketID, note string) {
 		return
 	}
 	ctx := context.Background()
-	loc, err := review.Hunk{Run: m.deps.Run}.Context(ctx, hp.repo)
+	loc, err := review.Hunk{Run: m.deps.Run}.Context(ctx, hp.pane)
 	if m.fail(err) {
 		return
 	}
