@@ -120,6 +120,12 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 	if t.Draft {
 		v.Reasons = append(v.Reasons, "draft waiting")
 	}
+	for _, c := range t.Chats {
+		if f.Agents[c.ID].State == agentsrc.Waiting {
+			v.Reasons = append(v.Reasons, "agent waiting")
+			break
+		}
+	}
 	v.Group = group(v, t, f)
 	return v
 }

@@ -160,6 +160,16 @@ func TestGroups(t *testing.T) {
 	}
 }
 
+// An agent waiting on the user needs them even while a step runs, such as
+// a draft step whose agent stopped to ask something.
+func TestWaitingAgentNeedsYou(t *testing.T) {
+	tk := state.Ticket{Chats: []state.Chat{{ID: "c1"}}, Steps: map[string]state.StepState{"fix": {Status: state.StatusDone}, "review": {Status: state.StatusRunning}}}
+	v := Evaluate(fuse(t), tk, Facts{Agents: map[string]agentsrc.Row{"c1": {State: agentsrc.Waiting}}})
+	if v.Group != NeedsYou || !reflect.DeepEqual(v.Reasons, []string{"agent waiting"}) {
+		t.Fatalf("group %v, reasons %v", v.Group, v.Reasons)
+	}
+}
+
 func TestLabels(t *testing.T) {
 	p := fuse(t)
 	both := []gitfacts.Repo{repo(".", 0, "a"), repo("vendor/imarc/cpa-tech", 0, "b")}
