@@ -30,8 +30,9 @@ type snapshotMsg struct {
 	errs   []string
 }
 
-// snapshot reads state, panes, agents, and git facts; when slow it also asks
-// merge request providers and clears drafts that are no longer waiting.
+// snapshot reads state, panes, agents, and git facts; when slow it also reads
+// remotes to ask merge request providers, and clears drafts that are no
+// longer waiting.
 func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapshotMsg {
 	msg := snapshotMsg{repos: map[string][]gitfacts.Repo{}, agents: map[string]agentsrc.Row{}, prs: prevPRs, slow: slow}
 	fail := func(what string, err error) {
@@ -71,6 +72,9 @@ func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapsho
 		repos, err := d.Git.Touched(ctx, t.Worktree, t.Branch, p.Base, p.Repos)
 		fail(t.ID, err)
 		msg.repos[t.ID] = repos
+		if !slow {
+			continue
+		}
 		ref := prs.TicketRef{GID: t.ID, URL: t.URL, Branch: t.Branch}
 		for _, r := range repos {
 			ref.Repos = append(ref.Repos, prs.RepoRef{Path: r.Path, Remotes: d.remotes(ctx, r.Path)})
