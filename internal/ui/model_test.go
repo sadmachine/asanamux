@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -411,5 +412,45 @@ func TestScrollKeepsHeaderAndFillsView(t *testing.T) {
 	m.cursor, m.offset = 5, 9
 	if got := m.scroll(3); got != 3 {
 		t.Fatalf("offset %d, want 3 so the last row is at the bottom", got)
+	}
+}
+
+// A long title gives way to the ticket's badge, so why it needs you stays in
+// sight and the row fits the sidebar.
+func TestTicketBadgeFitsBesideLongTitle(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: strings.Repeat("long title ", 8), Profile: "default", Draft: true},
+		state.Ticket{ID: "43", Title: "t", Profile: "default"})
+	m.width = 36
+	selectRow(t, m, TicketRow, "43")
+	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		if strings.Contains(line, "42") {
+			if !strings.Contains(line, "draft 42") || lipgloss.Width(line) > m.width {
+				t.Fatalf("row %q (%d cells)", line, lipgloss.Width(line))
+			}
+			return
+		}
+	}
+	t.Fatal("no row for 42")
+}
+
+func TestTicketRowPutsShortIDLast(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1221288423553151", Title: "Fix nav", Profile: "default"},
+		state.Ticket{ID: "43", Title: "Add footer", Profile: "default"})
+	m.width = 42
+	want := map[string]string{"Fix nav": "122…151", "Add footer": "43"}
+	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		for title, id := range want {
+			if strings.Contains(line, title) {
+				if !strings.HasSuffix(line, " "+id) || lipgloss.Width(line) != m.width || strings.Index(line, title) > 4 {
+					t.Fatalf("row %q (%d cells)", line, lipgloss.Width(line))
+				}
+				delete(want, title)
+			}
+		}
+	}
+	if len(want) > 0 {
+		t.Fatalf("no rows for %v", want)
 	}
 }

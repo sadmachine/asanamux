@@ -518,17 +518,28 @@ func (m *Model) renderRow(r Row) string {
 		if open, ok := m.expanded[r.TicketID]; ok && !open || !ok && m.views[r.TicketID].Group == workflow.DoneGroup {
 			arrow = m.sym.collapsed
 		}
-		badge := ""
+		badge, style := "", muted.Render
 		v := m.views[r.TicketID]
 		switch {
 		case t.Draft:
-			badge = viewing.Render(" " + m.sym.draft + " draft")
+			badge, style = m.sym.draft+" draft", viewing.Render
 		case len(v.Reasons) > 0:
-			badge = errStyle.Render(" ! " + v.Reasons[0])
+			badge, style = "! "+v.Reasons[0], errStyle.Render
 		case len(v.Labels) > 0:
-			badge = muted.Render(" " + strings.Join(v.Labels, " + "))
+			badge = strings.Join(v.Labels, " + ")
 		}
-		return " " + muted.Render(arrow+" "+t.ID) + " " + truncate(t.Title, m.width-len(t.ID)-6) + badge
+		// The title leads and the ID sits at the right edge. The badge says
+		// why the ticket is here, so it keeps its room and the title takes
+		// what is left, down to a few cells.
+		prefix := " " + arrow + " "
+		id := " " + shortID(t.ID)
+		room := m.width - lipgloss.Width(prefix+id)
+		if badge != "" {
+			badge = " " + truncate(badge, max(0, room-min(6, len([]rune(t.Title)))-1))
+		}
+		title := truncate(t.Title, room-lipgloss.Width(badge))
+		gap := strings.Repeat(" ", max(0, room-lipgloss.Width(title+badge)))
+		return " " + muted.Render(arrow) + " " + title + style(badge) + gap + muted.Render(id)
 	case ChatsHeader:
 		return "       " + muted.Render("chats")
 	case ChatRow:
@@ -590,6 +601,16 @@ func (m *Model) renderStep(s workflow.StepView) string {
 		text += "  " + s.Detail
 	}
 	return "     " + style(marker+" "+text)
+}
+
+// shortID keeps the ends of a long ticket ID, such as a 16-digit Asana GID,
+// which is enough to tell tickets apart in the sidebar.
+func shortID(id string) string {
+	r := []rune(id)
+	if len(r) <= 7 {
+		return id
+	}
+	return string(r[:3]) + "…" + string(r[len(r)-3:])
 }
 
 func truncate(s string, n int) string {
