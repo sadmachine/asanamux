@@ -22,7 +22,6 @@ type Repo struct {
 	Path, Rel string
 	Commits   []Commit
 	Unpushed  int
-	Clean     bool
 }
 
 // Git reads facts by running git.
@@ -100,9 +99,6 @@ func (g Git) Touched(ctx context.Context, worktree, branch, base string, repos [
 				return out, err
 			}
 			repo.Unpushed, _ = strconv.Atoi(strings.TrimSpace(n))
-		}
-		if repo.Clean, err = g.Clean(ctx, path); err != nil {
-			return out, err
 		}
 		out = append(out, repo)
 	}

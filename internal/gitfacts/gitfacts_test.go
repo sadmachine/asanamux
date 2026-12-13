@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -102,9 +103,33 @@ func TestCleanDetectsUntracked(t *testing.T) {
 	if ok, _ := facts().Clean(context.Background(), root); ok {
 		t.Fatal("untracked file not dirty")
 	}
-	repos, err := facts().Touched(context.Background(), root, "main", "HEAD~1", nil)
-	if err != nil || len(repos) != 1 || repos[0].Clean {
-		t.Fatalf("Touched clean flag: %+v", repos)
+}
+
+// recorder runs commands for real and remembers them.
+type recorder struct {
+	cmdrun.Exec
+	calls [][]string
+}
+
+func (r *recorder) Run(ctx context.Context, c cmdrun.Cmd) (cmdrun.Result, error) {
+	r.calls = append(r.calls, c.Argv)
+	return r.Exec.Run(ctx, c)
+}
+
+// Touched runs on every sidebar refresh, so it skips git status, the
+// slowest read in a large checkout; cleanup checks cleanliness itself.
+func TestTouchedSkipsStatus(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "site")
+	cloneAt(t, root)
+	commit(t, root, "second")
+	rec := &recorder{}
+	if _, err := (Git{Run: rec}).Touched(context.Background(), root, "main", "HEAD~1", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, argv := range rec.calls {
+		if slices.Contains(argv, "status") {
+			t.Fatalf("ran %v", argv)
+		}
 	}
 }
 

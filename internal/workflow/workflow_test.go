@@ -21,7 +21,7 @@ func fuse(t *testing.T) config.Profile {
 }
 
 func repo(rel string, unpushed int, shas ...string) gitfacts.Repo {
-	r := gitfacts.Repo{Path: "/w/" + rel, Rel: rel, Unpushed: unpushed, Clean: true}
+	r := gitfacts.Repo{Path: "/w/" + rel, Rel: rel, Unpushed: unpushed}
 	for _, s := range shas {
 		r.Commits = append(r.Commits, gitfacts.Commit{SHA: s, Subject: "s " + s})
 	}
