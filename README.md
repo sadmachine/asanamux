@@ -80,7 +80,8 @@ under the step named after its kind, and other chats follow under `chats`.
 Change keys in `[keys]`, by action name: `show`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `help`, `quit`. The footer and the `?` list show
-the keys you set.
+the keys you set. Each key serves one action, and the arrows, `h`, `j`,
+`k`, `l`, and `ctrl+c` stay reserved for moving around.
 
 ## Workflow
 

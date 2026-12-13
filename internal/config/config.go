@@ -136,12 +136,20 @@ var DefaultKeys = map[string][]string{
 	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "help": {"?"}, "quit": {"q"},
 }
 
-// sharedKey fails when one key is bound to two actions.
+// NavKeys move, expand, and quit in the sidebar. They are handled before
+// actions (ui.Model.key), so no action may use them.
+var NavKeys = []string{"up", "down", "left", "right", "k", "j", "h", "l", "ctrl+c"}
+
+// sharedKey fails when one key is bound to two actions, or to an action and
+// navigation.
 func (c Config) sharedKey() error {
 	owner := map[string]string{}
 	for _, action := range slices.Sorted(maps.Keys(c.Keys)) {
 		for _, k := range c.Keys[action] {
-			if prev, ok := owner[k]; ok {
+			if slices.Contains(NavKeys, k) {
+				return fmt.Errorf("keys.%s uses %q, which the sidebar keeps for moving around", action, k)
+			}
+			if prev, ok := owner[k]; ok && prev != action {
 				return fmt.Errorf("keys.%s and keys.%s both use %q", prev, action, k)
 			}
 			owner[k] = action

@@ -78,6 +78,18 @@ func TestLoadRejectsSharedKey(t *testing.T) {
 	}
 }
 
+// Navigation keys are handled before actions, so binding one would never run
+// the action; a key repeated within one action is harmless.
+func TestLoadKeyRules(t *testing.T) {
+	_, err := Load(writeConfig(t, "[keys]\nnext = [\"j\"]\n"))
+	if err == nil || !strings.Contains(err.Error(), "keys.next") || !strings.Contains(err.Error(), `"j"`) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := Load(writeConfig(t, "[keys]\nnext = [\"n\", \"n\"]\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoadRejectsUnknownKey(t *testing.T) {
 	_, err := Load(writeConfig(t, "[cleanup]\nintervall = \"1h\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "cleanup.intervall") {
