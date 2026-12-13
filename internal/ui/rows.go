@@ -20,12 +20,14 @@ const (
 	ChatsHeader
 )
 
-// Row is one sidebar line. Text is the group name for headers. Nested marks
-// a chat listed under the step whose key matches its kind.
+// Row is one sidebar line. Text is the group name for headers, and Count
+// its tickets. Nested marks a chat listed under the step whose key matches
+// its kind.
 type Row struct {
 	Kind                           RowKind
 	TicketID, ChatID, StepKey, SHA string
 	Text                           string
+	Count                          int
 	Nested                         bool
 }
 
@@ -39,16 +41,17 @@ var groupNames = map[workflow.Group]string{workflow.NeedsYou: "needs you", workf
 func BuildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo) []Row {
 	var rows []Row
 	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.DoneGroup} {
-		header := false
+		header := -1
 		for _, t := range tickets {
 			v := views[t.ID]
 			if t.Archived || v.Group != g {
 				continue
 			}
-			if !header {
+			if header < 0 {
+				header = len(rows)
 				rows = append(rows, Row{Kind: GroupHeader, Text: groupNames[g]})
-				header = true
 			}
+			rows[header].Count++
 			rows = append(rows, Row{Kind: TicketRow, TicketID: t.ID})
 			open, ok := expanded[t.ID]
 			if !ok {

@@ -510,7 +510,8 @@ func (m *Model) renderRow(r Row) string {
 	switch r.Kind {
 	case GroupHeader:
 		style := map[string]func(...string) string{"needs you": warn.Render, "working": working.Render, "done": okStyle.Render}[r.Text]
-		return style(" " + strings.Repeat(m.sym.rule, 2) + " " + r.Text + " " + strings.Repeat(m.sym.rule, max(0, m.width-len(r.Text)-6)))
+		text := fmt.Sprintf("%s %d", r.Text, r.Count)
+		return style(" " + strings.Repeat(m.sym.rule, 2) + " " + text + " " + strings.Repeat(m.sym.rule, max(0, m.width-len(text)-6)))
 	case TicketRow:
 		t := m.ticket(r.TicketID)
 		arrow := m.sym.expanded

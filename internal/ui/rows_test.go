@@ -86,3 +86,20 @@ func TestBuildRowsNestsChatsUnderMatchingStep(t *testing.T) {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
+
+// Each group header counts its tickets, archived ones left out.
+func TestBuildRowsCountsGroups(t *testing.T) {
+	tickets := []state.Ticket{{ID: "1"}, {ID: "2"}, {ID: "3"}, {ID: "4", Archived: true}}
+	views := map[string]workflow.View{
+		"1": {Group: workflow.NeedsYou}, "2": {Group: workflow.Working}, "3": {Group: workflow.NeedsYou}, "4": {Group: workflow.NeedsYou},
+	}
+	counts := map[string]int{}
+	for _, r := range BuildRows(tickets, views, nil, nil) {
+		if r.Kind == GroupHeader {
+			counts[r.Text] = r.Count
+		}
+	}
+	if counts["needs you"] != 2 || counts["working"] != 1 {
+		t.Fatalf("%v", counts)
+	}
+}
