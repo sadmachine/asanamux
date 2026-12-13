@@ -415,7 +415,8 @@ func (m *Model) syncPanes() {
 }
 
 // display swaps pane into the work slot, recreating the slot when its pane
-// is gone (tmux restarted, or the pane was killed).
+// is gone (tmux restarted, or the pane was killed). A ticket summary swapped
+// out is closed, since it would keep reading git while parked.
 func (m *Model) display(pane string) {
 	if pane == m.shown {
 		return
@@ -433,7 +434,14 @@ func (m *Model) display(pane string) {
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
+	old := m.shown
 	m.shown = pane
+	for id, p := range m.summary {
+		if p == old {
+			_ = m.deps.Tmux.Kill(ctx, p)
+			delete(m.summary, id)
+		}
+	}
 }
 
 // View renders the sidebar, with the open dialog floating over it.

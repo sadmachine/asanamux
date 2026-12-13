@@ -93,14 +93,17 @@ func (m *Model) archived(msg archivedMsg) tea.Cmd {
 }
 
 // dropPanes closes the summary and Hunk panes the sidebar opened for a
-// ticket, except the one on screen.
+// ticket, except the one on screen. A summary on screen stays tracked, so
+// display closes it once it is swapped out.
 func (m *Model) dropPanes(id string) {
 	for _, p := range []string{m.summary[id], m.hunk[id].pane} {
 		if p != "" && p != m.shown {
 			_ = m.deps.Tmux.Kill(context.Background(), p)
 		}
 	}
-	delete(m.summary, id)
+	if m.summary[id] != m.shown {
+		delete(m.summary, id)
+	}
 	delete(m.hunk, id)
 }
 

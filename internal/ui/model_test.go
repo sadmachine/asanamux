@@ -316,6 +316,40 @@ func TestEnterOnTicketFocusesSummary(t *testing.T) {
 	}
 }
 
+// A summary pane reads git every few seconds, so one swapped out of view is
+// closed instead of parked; showing the ticket again starts a new one.
+func TestSummaryClosedWhenSwappedOut(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	selectRow(t, m, TicketRow, "42")
+	press(m, "enter")
+	summary := m.summary["42"]
+	selectRow(t, m, ChatRow, "c1")
+	press(m, "enter")
+	if got := ft.called("tmux kill-pane"); len(got) != 1 || got[0] != "tmux kill-pane -t "+summary {
+		t.Fatalf("%v", got)
+	}
+	if _, ok := m.summary["42"]; ok {
+		t.Fatal("closed summary still recorded")
+	}
+}
+
+// A summary on screen when its ticket is archived stays tracked, so it is
+// still closed once swapped out.
+func TestDroppedSummaryClosedWhenSwappedOut(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"}, state.Ticket{ID: "43", Title: "u", Profile: "default"})
+	selectRow(t, m, TicketRow, "42")
+	press(m, "enter")
+	summary := m.summary["42"]
+	m.dropPanes("42")
+	selectRow(t, m, TicketRow, "43")
+	press(m, "enter")
+	if got := ft.called("tmux kill-pane"); len(got) != 1 || got[0] != "tmux kill-pane -t "+summary {
+		t.Fatalf("%v", got)
+	}
+}
+
 // Archiving closes the ticket's chats and may remove its worktree, so it
 // asks first and says what it will close.
 func TestArchiveAsksFirst(t *testing.T) {
