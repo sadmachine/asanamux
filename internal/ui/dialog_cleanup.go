@@ -179,3 +179,66 @@ func (d *cleanupDialog) render(width int, sym symbolSet) string {
 	b.WriteString(muted.Render("space toggle  a all/none  enter remove  esc later"))
 	return b.String()
 }
+
+// archiveDialog confirms archiving a ticket, saying what it will close.
+type archiveDialog struct {
+	id, title    string
+	chats, steps int // live panes archiving kills
+	worktree     bool
+}
+
+func (m *Model) openArchiveDialog(id string) {
+	t := m.ticket(id)
+	if t == nil {
+		return
+	}
+	m.syncPanes()
+	d := &archiveDialog{id: id, title: t.Title, worktree: t.Worktree != ""}
+	for _, c := range t.Chats {
+		if m.alive(c.Pane) {
+			d.chats++
+		}
+	}
+	for _, s := range t.Steps {
+		if m.alive(s.Pane) {
+			d.steps++
+		}
+	}
+	m.openDialog(d)
+}
+
+func (d *archiveDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc", "n":
+		m.closeDialog()
+	case "y", "enter":
+		m.closeDialog()
+		return m.archive(d.id)
+	}
+	return nil
+}
+
+func (d *archiveDialog) render(width int, sym symbolSet) string {
+	var b strings.Builder
+	b.WriteString(accent.Render("Archive "+d.id) + "\n" + truncate(d.title, width-2) + "\n\n")
+	var closes []string
+	for _, n := range []struct {
+		count int
+		noun  string
+	}{{d.chats, "chat"}, {d.steps, "step"}} {
+		if n.count == 1 {
+			closes = append(closes, "1 running "+n.noun)
+		} else if n.count > 1 {
+			closes = append(closes, fmt.Sprintf("%d running %ss", n.count, n.noun))
+		}
+	}
+	if len(closes) > 0 {
+		b.WriteString(warn.Render("Closes "+strings.Join(closes, " and ")+".") + "\n")
+	}
+	if d.worktree {
+		b.WriteString("Removes the worktree when clean and merged.\n")
+	}
+	b.WriteString(muted.Render("Branches are kept.") + "\n\n")
+	b.WriteString(muted.Render("y archive  esc cancel"))
+	return b.String()
+}

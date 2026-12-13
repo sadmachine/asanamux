@@ -295,7 +295,7 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "archive":
 		if r, ok := m.selected(); ok {
-			return m.archive(r.TicketID)
+			m.openArchiveDialog(r.TicketID)
 		}
 	case "cleanup":
 		return m.findCleanup(true)

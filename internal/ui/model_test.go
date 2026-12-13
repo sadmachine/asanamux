@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
@@ -230,7 +231,8 @@ func TestArchive(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
 	selectRow(t, m, TicketRow, "42")
-	pressRun(m, "A")
+	press(m, "A")
+	pressRun(m, "y")
 	s, _ := m.deps.Store.Load()
 	if !s.Ticket("42").Archived {
 		t.Fatal("not archived")
@@ -249,7 +251,8 @@ func TestKeysFromConfig(t *testing.T) {
 	if s, _ := m.deps.Store.Load(); s.Ticket("42").Archived {
 		t.Fatal("old key still archives")
 	}
-	pressRun(m, "z")
+	press(m, "z")
+	pressRun(m, "y")
 	if s, _ := m.deps.Store.Load(); !s.Ticket("42").Archived {
 		t.Fatal("configured key ignored")
 	}
@@ -310,5 +313,27 @@ func TestEnterOnTicketFocusesSummary(t *testing.T) {
 	press(m, "enter")
 	if got := ft.called("tmux select-pane"); len(got) != 1 || got[0] != "tmux select-pane -t "+m.summary["42"] {
 		t.Fatalf("%v", got)
+	}
+}
+
+// Archiving closes the ticket's chats and may remove its worktree, so it
+// asks first and says what it will close.
+func TestArchiveAsksFirst(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true, "%7": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "Fix nav", Profile: "default", Worktree: "/w",
+		Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}, {ID: "c2", Kind: "fix", Pane: "%8"}},
+		Steps: map[string]state.StepState{"lint": {Status: state.StatusRunning, Pane: "%7"}}})
+	m.width, m.height = 60, 20
+	selectRow(t, m, TicketRow, "42")
+	press(m, "A")
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Archive 42", "Fix nav", "Closes 1 running chat and 1 running step.", "worktree"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("missing %q in\n%s", want, view)
+		}
+	}
+	press(m, "esc")
+	if s, _ := m.deps.Store.Load(); s.Ticket("42").Archived || m.dialog != nil {
+		t.Fatal("esc archived or left the dialog open")
 	}
 }

@@ -73,7 +73,7 @@ under the step named after its kind, and other chats follow under `chats`.
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
-| `A` | archive the ticket; removes its worktree when clean and merged |
+| `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
 | `q` | detach |
 
 Change keys in `[keys]`, by action name: `show`, `chat`, `next`, `mark`,
