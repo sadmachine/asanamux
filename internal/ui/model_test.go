@@ -371,3 +371,45 @@ func TestArchiveAsksFirst(t *testing.T) {
 		t.Fatal("esc archived or left the dialog open")
 	}
 }
+
+// The list scrolls only when the cursor leaves the visible rows, so moving
+// back up does not drag the whole list along.
+func TestScrollMovesOnlyAtEdges(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	var tickets []state.Ticket
+	for i := range 6 {
+		tickets = append(tickets, state.Ticket{ID: fmt.Sprint(i + 1), Title: "t", Profile: "default"})
+	}
+	m, _ := newTestModel(t, ft, tickets...)
+	m.width, m.height = 40, 10
+	firstRow := func() string {
+		return strings.Split(ansi.Strip(m.View().Content), "\n")[2]
+	}
+	top := firstRow()
+	for range 8 {
+		press(m, "down")
+		m.View()
+	}
+	scrolled := firstRow()
+	if scrolled == top {
+		t.Fatal("did not scroll to the cursor")
+	}
+	press(m, "up")
+	if got := firstRow(); got != scrolled {
+		t.Fatalf("moving up inside the view scrolled: %q to %q", scrolled, got)
+	}
+}
+
+// Scrolling back to a group's first ticket shows its header, and a view
+// past the end of a shrunk list moves up so no blank rows show below it.
+func TestScrollKeepsHeaderAndFillsView(t *testing.T) {
+	m := &Model{rows: []Row{{Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}, {Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}}}
+	m.cursor, m.offset = 1, 3
+	if got := m.scroll(3); got != 0 {
+		t.Fatalf("offset %d, want the header at 0", got)
+	}
+	m.cursor, m.offset = 5, 9
+	if got := m.scroll(3); got != 3 {
+		t.Fatalf("offset %d, want 3 so the last row is at the bottom", got)
+	}
+}

@@ -54,6 +54,7 @@ type Model struct {
 	panes    map[string]tmux.PaneInfo
 	rows     []Row
 	cursor   int
+	offset   int // first row drawn
 	expanded map[string]bool
 	shown    string            // pane in the work slot
 	summary  map[string]string // ticket ID -> parked summary pane
@@ -474,10 +475,7 @@ func (m *Model) sidebarView() string {
 		lines = append(lines, line)
 	}
 	room := max(1, m.height-4)
-	start := 0
-	if m.cursor >= room {
-		start = m.cursor - room + 1
-	}
+	start := m.scroll(room)
 	end := min(len(lines), start+room)
 	b.WriteString(strings.Join(lines[start:end], "\n"))
 	for i := end - start; i < room; i++ {
@@ -492,6 +490,20 @@ func (m *Model) sidebarView() string {
 	}
 	b.WriteString("\n" + foot)
 	return b.String()
+}
+
+// scroll returns the first row to draw. The view moves only when the cursor
+// leaves it, keeps a group header above the cursor in sight, and leaves no
+// blank rows below the list.
+func (m *Model) scroll(room int) int {
+	top := m.cursor
+	if top > 0 && top < len(m.rows) && m.rows[top-1].Kind == GroupHeader {
+		top--
+	}
+	m.offset = min(m.offset, top)
+	m.offset = max(m.offset, m.cursor-room+1, 0)
+	m.offset = max(0, min(m.offset, len(m.rows)-room))
+	return m.offset
 }
 
 func (m *Model) renderRow(r Row) string {
