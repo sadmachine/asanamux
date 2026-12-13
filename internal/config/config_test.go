@@ -66,6 +66,18 @@ func TestLoadKeysOverride(t *testing.T) {
 	}
 }
 
+// A key bound to two actions would run either one, so it is an error naming
+// both; rebinding a default key frees it.
+func TestLoadRejectsSharedKey(t *testing.T) {
+	_, err := Load(writeConfig(t, "[keys]\nnext = [\"r\"]\n"))
+	if err == nil || !strings.Contains(err.Error(), `"r"`) || !strings.Contains(err.Error(), "keys.next") || !strings.Contains(err.Error(), "keys.review") {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := Load(writeConfig(t, "[keys]\nnext = [\"r\"]\nreview = [\"R\"]\n")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestLoadRejectsUnknownKey(t *testing.T) {
 	_, err := Load(writeConfig(t, "[cleanup]\nintervall = \"1h\"\n"))
 	if err == nil || !strings.Contains(err.Error(), "cleanup.intervall") {

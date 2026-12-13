@@ -5,8 +5,10 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -134,6 +136,20 @@ var DefaultKeys = map[string][]string{
 	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "quit": {"q"},
 }
 
+// sharedKey fails when one key is bound to two actions.
+func (c Config) sharedKey() error {
+	owner := map[string]string{}
+	for _, action := range slices.Sorted(maps.Keys(c.Keys)) {
+		for _, k := range c.Keys[action] {
+			if prev, ok := owner[k]; ok {
+				return fmt.Errorf("keys.%s and keys.%s both use %q", prev, action, k)
+			}
+			owner[k] = action
+		}
+	}
+	return nil
+}
+
 // Default returns the config used when no file exists.
 func Default() Config {
 	var c Config
@@ -218,6 +234,9 @@ func Load(path string) (Config, error) {
 		keys[action] = v
 	}
 	c.Keys = keys
+	if err := c.sharedKey(); err != nil {
+		return c, fmt.Errorf("%s: %w", path, err)
+	}
 	if len(c.Profiles) == 0 {
 		c.Profiles = []Profile{defaultProfile()}
 	}
