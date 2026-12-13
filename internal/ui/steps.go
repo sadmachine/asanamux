@@ -115,7 +115,13 @@ func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 }
 
 // pollSteps finishes running steps and starts auto steps in the background.
+// While a poll runs it starts none, so an auto step never starts twice.
 func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
+	checkAgents = checkAgents || m.pollAgents
+	if m.polling {
+		m.pollAgents = checkAgents
+		return nil
+	}
 	var ids []string
 	for _, t := range m.st.Tickets {
 		if t.Archived {
@@ -133,6 +139,7 @@ func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
 	if len(ids) == 0 {
 		return nil
 	}
+	m.polling, m.pollAgents = true, false
 	r, panes, repos := m.stepRunner(), maps.Clone(m.panes), maps.Clone(m.repos)
 	return func() tea.Msg {
 		var err error

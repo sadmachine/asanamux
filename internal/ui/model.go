@@ -64,13 +64,19 @@ type Model struct {
 	dialog   dialog
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
+	// One refresh and one step poll run at a time. refreshAgain runs a
+	// refresh asked for meanwhile; pollAgents carries a skipped agent check
+	// to the next poll. Only the timer numbered tickGen refreshes.
+	refreshing, refreshAgain bool
+	polling, pollAgents      bool
+	tickGen                  int
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
 
 func bgctx() context.Context { return context.Background() }
 
-type tickMsg struct{}
+type tickMsg struct{ gen int }
 
 type workPaneMsg struct{ pane string }
 
@@ -98,7 +104,14 @@ func (m *Model) Init() tea.Cmd {
 	return tea.Batch(findWork, m.refresh())
 }
 
+// refresh reads a snapshot in the background; while one runs, it queues
+// another for when that one lands.
 func (m *Model) refresh() tea.Cmd {
+	if m.refreshing {
+		m.refreshAgain = true
+		return nil
+	}
+	m.refreshing = true
 	d, prev := m.deps, m.prs
 	slow := d.Now().Sub(m.lastSlow) >= slowRefresh
 	if slow {
@@ -181,13 +194,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.shown = msg.pane
 		}
 	case snapshotMsg:
+		m.refreshing = false
 		m.apply(msg)
-		return m, tea.Batch(tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{} }), m.pollSteps(msg.slow))
+		poll := m.pollSteps(msg.slow)
+		if m.refreshAgain {
+			m.refreshAgain = false
+			return m, tea.Batch(m.refresh(), poll)
+		}
+		m.tickGen++
+		gen := m.tickGen
+		return m, tea.Batch(tea.Tick(fastRefresh, func(time.Time) tea.Msg { return tickMsg{gen} }), poll)
 	case pollMsg:
+		m.polling = false
 		m.fail(msg.err)
 	case stepStartedMsg:
 		return m, m.stepStarted(msg)
 	case tickMsg:
+		if msg.gen != m.tickGen {
+			return m, nil
+		}
 		if m.deps.Now().Sub(m.lastCleanup) >= m.deps.Cfg.Cleanup.Interval.Duration && m.dialog == nil {
 			return m, tea.Batch(m.refresh(), m.findCleanup(false))
 		}

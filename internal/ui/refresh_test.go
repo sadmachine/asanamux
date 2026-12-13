@@ -9,6 +9,60 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 )
 
+// A refresh asked for while one runs waits for it, so snapshots never race
+// or land out of order.
+func TestRefreshWhileOneRunsWaits(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
+	first := m.refresh()
+	if first == nil {
+		t.Fatal("no refresh")
+	}
+	if m.refresh() != nil {
+		t.Fatal("second refresh ran alongside the first")
+	}
+	m.Update(first())
+	if !m.refreshing {
+		t.Fatal("the waiting refresh did not run after the first")
+	}
+}
+
+// Only the newest timer refreshes, so refreshes started by actions do not
+// each leave a refresh loop behind.
+func TestActionRefreshKeepsOneTimer(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
+	m.Update(m.refresh()())
+	stale := m.tickGen
+	m.Update(m.refresh()())
+	if _, cmd := m.Update(tickMsg{gen: stale}); cmd != nil {
+		t.Fatal("a stale timer refreshed")
+	}
+	if _, cmd := m.Update(tickMsg{gen: m.tickGen}); cmd == nil {
+		t.Fatal("the current timer did not refresh")
+	}
+}
+
+// One step poll runs at a time, so an auto step is never started twice; an
+// agent check skipped meanwhile runs with the next poll.
+func TestStepPollsDoNotOverlap(t *testing.T) {
+	m, _ := stepModel(t, map[string]state.StepState{"fix": {Status: "done"}, "lint": {Status: "running", Pane: "%9"}})
+	first := m.pollSteps(false)
+	if first == nil {
+		t.Fatal("no poll")
+	}
+	if m.pollSteps(true) != nil {
+		t.Fatal("second poll ran alongside the first")
+	}
+	m.Update(first())
+	if m.polling || !m.pollAgents {
+		t.Fatalf("polling %v, agent check kept %v", m.polling, m.pollAgents)
+	}
+	if m.pollSteps(false) == nil || m.pollAgents {
+		t.Fatal("next poll did not take the skipped agent check")
+	}
+}
+
 // Remotes feed only the merge request lookup, so a fast refresh skips them.
 func TestFastRefreshSkipsRemotes(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
@@ -36,5 +90,31 @@ func TestFastRefreshSkipsRemotes(t *testing.T) {
 	m.deps.snapshot(context.Background(), true, nil)
 	if remotes() == 0 {
 		t.Fatal("slow refresh did not read remotes")
+	}
+}
+
+// deadlineRunner records whether each command ran under a deadline.
+type deadlineRunner struct {
+	cmdrun.Runner
+	bounded map[string]bool
+}
+
+func (r deadlineRunner) Run(ctx context.Context, c cmdrun.Cmd) (cmdrun.Result, error) {
+	_, ok := ctx.Deadline()
+	r.bounded[c.Argv[0]] = ok
+	return r.Runner.Run(ctx, c)
+}
+
+// Refreshes run one at a time, so a hung draft check would stop them all;
+// it gets a deadline like the agent check.
+func TestDraftCheckHasDeadline(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, run := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Draft: true})
+	m.deps.Cfg.Comment.DraftExists = []string{"draft-exists", "{id}"}
+	r := deadlineRunner{Runner: run, bounded: map[string]bool{}}
+	m.deps.Run = r
+	m.deps.snapshot(context.Background(), true, nil)
+	if bounded, ran := r.bounded["draft-exists"]; !ran || !bounded {
+		t.Fatalf("ran %v, under a deadline %v", ran, bounded)
 	}
 }

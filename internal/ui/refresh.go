@@ -108,7 +108,9 @@ func (d Deps) clearPostedDrafts(ctx context.Context) error {
 		if !t.Draft || t.Archived {
 			continue
 		}
-		r, err := d.Run.Run(ctx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Comment.DraftExists, cmdrun.Vars{"id": t.ID})})
+		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		r, err := d.Run.Run(dctx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Comment.DraftExists, cmdrun.Vars{"id": t.ID})})
+		cancel()
 		if err == nil && r.ExitCode == 1 {
 			gone[t.ID] = true
 		}
