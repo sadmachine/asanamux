@@ -476,13 +476,11 @@ func (m *Model) sidebarView() string {
 		}
 		lines = append(lines, line)
 	}
-	room := max(1, m.height-4)
+	room := max(1, m.height-3)
 	start := m.scroll(room)
-	end := min(len(lines), start+room)
-	b.WriteString(strings.Join(lines[start:end], "\n"))
-	for i := end - start; i < room; i++ {
-		b.WriteString("\n")
-	}
+	shown := make([]string, room)
+	copy(shown, lines[start:min(len(lines), start+room)])
+	b.WriteString(strings.Join(shown, "\n"))
 	names := rowFooter
 	if r, ok := m.selected(); ok && r.Kind == CommitRow {
 		names = commitFooter

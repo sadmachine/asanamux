@@ -454,3 +454,15 @@ func TestTicketRowPutsShortIDLast(t *testing.T) {
 		t.Fatalf("no rows for %v", want)
 	}
 }
+
+func TestSidebarFillsHeight(t *testing.T) {
+	for _, tickets := range [][]state.Ticket{nil, {{ID: "42", Title: "t", Profile: "default"}}} {
+		ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+		m, _ := newTestModel(t, ft, tickets...)
+		m.height = 20
+		lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+		if len(lines) != m.height || !strings.Contains(lines[len(lines)-1], "keys") {
+			t.Fatalf("%d tickets: %d lines for height %d, last %q", len(tickets), len(lines), m.height, lines[len(lines)-1])
+		}
+	}
+}
