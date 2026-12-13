@@ -133,7 +133,7 @@ func (d *Duration) UnmarshalText(b []byte) error {
 var DefaultKeys = map[string][]string{
 	"show": {"enter"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
-	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "quit": {"q"},
+	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "help": {"?"}, "quit": {"q"},
 }
 
 // sharedKey fails when one key is bound to two actions.

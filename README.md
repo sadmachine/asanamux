@@ -74,11 +74,13 @@ under the step named after its kind, and other chats follow under `chats`.
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
+| `?` | list every key |
 | `q` | detach |
 
 Change keys in `[keys]`, by action name: `show`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
-`cleanup`, `archive`, `quit`.
+`cleanup`, `archive`, `help`, `quit`. The footer and the `?` list show
+the keys you set.
 
 ## Workflow
 

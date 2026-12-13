@@ -300,6 +300,8 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "cleanup":
 		return m.findCleanup(true)
+	case "help":
+		m.openHelp()
 	case "quit":
 		m.fail(m.deps.Tmux.Detach(context.Background()))
 	}
@@ -481,10 +483,11 @@ func (m *Model) sidebarView() string {
 	for i := end - start; i < room; i++ {
 		b.WriteString("\n")
 	}
-	foot := muted.Render(" enter show  c chat  n next  x mark  A archive")
+	names := rowFooter
 	if r, ok := m.selected(); ok && r.Kind == CommitRow {
-		foot = muted.Render(" space reviewed  N note  ]/[ commit")
+		names = commitFooter
 	}
+	foot := muted.Render(truncate(m.footer(names), m.width))
 	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
 		foot = warn.Render(" " + truncate(msg, m.width-1))
 	}
