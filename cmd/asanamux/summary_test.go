@@ -34,3 +34,18 @@ func TestSummaryTicket(t *testing.T) {
 		t.Fatalf("hidden step shown:\n%s", out)
 	}
 }
+
+// The merge requests a step opened are listed under it, so their links are
+// one click away.
+func TestSummaryListsMergeRequests(t *testing.T) {
+	var b strings.Builder
+	v := workflow.View{Steps: []workflow.StepView{{Key: "mr", Status: workflow.Done}}}
+	tk := state.Ticket{ID: "42", Title: "Fix nav", Steps: map[string]state.StepState{"mr": {Status: "done",
+		Links: map[string]string{"vendor/imarc/cpa-tech": "https://git/cpa/1", ".": "https://git/site/2"}}}}
+	writeSummary(&b, tk, v, nil)
+	out := b.String()
+	site, cpa := strings.Index(out, ".  https://git/site/2"), strings.Index(out, "vendor/imarc/cpa-tech  https://git/cpa/1")
+	if site < 0 || cpa < site {
+		t.Fatalf("links missing or unsorted:\n%s", out)
+	}
+}

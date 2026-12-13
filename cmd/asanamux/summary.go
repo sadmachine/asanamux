@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -37,8 +39,13 @@ func writeSummary(w io.Writer, t state.Ticket, v workflow.View, repos []gitfacts
 	}
 	fmt.Fprintln(w)
 	for _, s := range v.Steps {
-		if !s.Hidden {
-			fmt.Fprintf(w, "  %-10s %s\n", s.Status, s.Key)
+		if s.Hidden {
+			continue
+		}
+		fmt.Fprintf(w, "  %-10s %s\n", s.Status, s.Key)
+		links := t.Steps[s.Key].Links
+		for _, rel := range slices.Sorted(maps.Keys(links)) {
+			fmt.Fprintf(w, "             %s  %s\n", rel, links[rel])
 		}
 	}
 	if len(repos) > 0 {
