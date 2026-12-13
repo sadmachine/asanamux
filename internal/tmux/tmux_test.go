@@ -28,6 +28,8 @@ func TestSocketFlag(t *testing.T) {
 	}
 }
 
+// Each pane gets its own paste buffer, so pastes into two panes at once do
+// not swap text.
 func TestPasteUsesStdin(t *testing.T) {
 	f := &cmdrun.Fake{}
 	if err := (Client{Run: f}).Paste(context.Background(), "%2", "hello $(x)", true); err != nil {
@@ -37,10 +39,10 @@ func TestPasteUsesStdin(t *testing.T) {
 	if len(calls) != 3 {
 		t.Fatalf("calls: %d", len(calls))
 	}
-	if argv(calls[0]) != "tmux load-buffer -b asanamux -" || cmdrun.StdinText(calls[0]) != "hello $(x)" {
+	if argv(calls[0]) != "tmux load-buffer -b asanamux-%2 -" || cmdrun.StdinText(calls[0]) != "hello $(x)" {
 		t.Fatalf("load: %q %q", argv(calls[0]), cmdrun.StdinText(calls[0]))
 	}
-	if argv(calls[1]) != "tmux paste-buffer -p -d -b asanamux -t %2" || argv(calls[2]) != "tmux send-keys -t %2 Enter" {
+	if argv(calls[1]) != "tmux paste-buffer -p -d -b asanamux-%2 -t %2" || argv(calls[2]) != "tmux send-keys -t %2 Enter" {
 		t.Fatalf("paste: %q / %q", argv(calls[1]), argv(calls[2]))
 	}
 }

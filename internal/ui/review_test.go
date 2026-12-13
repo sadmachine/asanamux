@@ -147,7 +147,7 @@ func TestNotePastesIntoFixChat(t *testing.T) {
 	if got := cmdrun.StdinText(load); got != "Review: . f8fe5fd f.txt:1 — fix this" {
 		t.Fatalf("pasted %q", got)
 	}
-	if len(ft.called("tmux paste-buffer -p -d -b asanamux -t %9")) != 1 || len(ft.called("tmux send-keys")) != 0 {
+	if len(ft.called("tmux paste-buffer -p -d -b asanamux-%9 -t %9")) != 1 || len(ft.called("tmux send-keys")) != 0 {
 		t.Fatalf("%v", ft.calls)
 	}
 }

@@ -155,11 +155,13 @@ func (c Client) Swap(ctx context.Context, shown, pane string) error {
 }
 
 // Paste types text into pane as a bracketed paste, then Enter when enter.
+// The buffer is named for the pane, so pastes into two panes cannot mix.
 func (c Client) Paste(ctx context.Context, pane, text string, enter bool) error {
-	if _, err := c.tmux(ctx, strings.NewReader(text), "load-buffer", "-b", "asanamux", "-"); err != nil {
+	buf := "asanamux-" + pane
+	if _, err := c.tmux(ctx, strings.NewReader(text), "load-buffer", "-b", buf, "-"); err != nil {
 		return err
 	}
-	if _, err := c.tmux(ctx, nil, "paste-buffer", "-p", "-d", "-b", "asanamux", "-t", pane); err != nil {
+	if _, err := c.tmux(ctx, nil, "paste-buffer", "-p", "-d", "-b", buf, "-t", pane); err != nil {
 		return err
 	}
 	if enter {

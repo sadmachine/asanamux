@@ -120,7 +120,7 @@ func TestAgentPastesToLiveFixChat(t *testing.T) {
 	if pane != "%5" || len(load) != 1 || cmdrun.StdinText(load[0]) != "/fuse-dev-push for " {
 		t.Fatalf("pane %q, load %v", pane, load)
 	}
-	if len(e.calls("tmux paste-buffer -p -d -b asanamux -t %5")) != 1 || len(e.calls("tmux send-keys -t %5 Enter")) != 1 {
+	if len(e.calls("tmux paste-buffer -p -d -b asanamux-%5 -t %5")) != 1 || len(e.calls("tmux send-keys -t %5 Enter")) != 1 {
 		t.Fatal("not pasted and sent to the newest fix chat")
 	}
 	if e.step(t, "dev push").Status != "running" {
