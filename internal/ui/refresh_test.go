@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -90,6 +91,28 @@ func TestFastRefreshSkipsRemotes(t *testing.T) {
 	m.deps.snapshot(context.Background(), true, nil)
 	if remotes() == 0 {
 		t.Fatal("slow refresh did not read remotes")
+	}
+}
+
+// A refresh error shows until a refresh succeeds, and never replaces what an
+// action said.
+func TestRefreshErrorClearsWhenResolved(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
+	m.width = 60
+	m.apply(snapshotMsg{state: m.st, errs: []string{"tmux: gone"}})
+	if !strings.Contains(m.View().Content, "tmux: gone") {
+		t.Fatal("refresh error not shown")
+	}
+	m.status = "note pasted"
+	m.apply(snapshotMsg{state: m.st, errs: []string{"tmux: gone"}})
+	if !strings.Contains(m.View().Content, "note pasted") {
+		t.Fatal("refresh error replaced the action's message")
+	}
+	m.status = ""
+	m.apply(snapshotMsg{state: m.st})
+	if strings.Contains(m.View().Content, "tmux: gone") {
+		t.Fatal("resolved refresh error still shown")
 	}
 }
 

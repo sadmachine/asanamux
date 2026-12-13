@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -57,11 +58,14 @@ type Model struct {
 	shown    string            // pane in the work slot
 	summary  map[string]string // ticket ID -> parked summary pane
 	hunk     map[string]hunkPane
-	status   string
-	lastSlow time.Time
-	width    int
-	height   int
-	dialog   dialog
+	status   string // what the last action said
+	// refreshErr is the last refresh's first error, shown while status is
+	// empty and cleared by a refresh without errors.
+	refreshErr string
+	lastSlow   time.Time
+	width      int
+	height     int
+	dialog     dialog
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a
@@ -127,8 +131,9 @@ func (m *Model) apply(s snapshotMsg) {
 	if s.panes != nil {
 		m.panes = s.panes
 	}
+	m.refreshErr = ""
 	if len(s.errs) > 0 {
-		m.status = s.errs[0]
+		m.refreshErr = s.errs[0]
 	}
 	m.evaluate()
 }
@@ -474,8 +479,8 @@ func (m *Model) sidebarView() string {
 	if r, ok := m.selected(); ok && r.Kind == CommitRow {
 		foot = muted.Render(" space reviewed  N note  ]/[ commit")
 	}
-	if m.status != "" {
-		foot = warn.Render(" " + truncate(m.status, m.width-1))
+	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
+		foot = warn.Render(" " + truncate(msg, m.width-1))
 	}
 	b.WriteString("\n" + foot)
 	return b.String()
