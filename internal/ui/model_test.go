@@ -455,6 +455,22 @@ func TestTicketRowPutsShortIDLast(t *testing.T) {
 	}
 }
 
+// Wide characters take two cells, so rows are measured in cells, selected
+// or not, down to a narrow pane.
+func TestRowsFitWithWideCharacters(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1221288423553151", Title: strings.Repeat("修正ナビ", 6), Profile: "default", Draft: true},
+		state.Ticket{ID: "43", Title: strings.Repeat("見出し", 6), Profile: "default"})
+	for _, width := range []int{36, 14} {
+		m.width = width
+		for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+			if lipgloss.Width(line) > width {
+				t.Fatalf("width %d: row %q is %d cells", width, line, lipgloss.Width(line))
+			}
+		}
+	}
+}
+
 func TestSidebarFillsHeight(t *testing.T) {
 	for _, tickets := range [][]state.Ticket{nil, {{ID: "42", Title: "t", Profile: "default"}}} {
 		ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}

@@ -12,6 +12,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -467,10 +468,14 @@ func (m *Model) sidebarView() string {
 		}
 	}
 	head := accent.Render(" asanamux")
-	b.WriteString(head + muted.Render(fmt.Sprintf("%*s", max(0, m.width-10), fmt.Sprintf("%d active", active))) + "\n\n")
+	count := fmt.Sprintf("%d active", active)
+	if len(count) > m.width-11 {
+		count = "" // a narrow pane keeps just the name
+	}
+	b.WriteString(head + muted.Render(fmt.Sprintf("%*s", max(0, m.width-10), count)) + "\n\n")
 	lines := make([]string, 0, len(m.rows))
 	for i, r := range m.rows {
-		line := m.renderRow(r)
+		line := truncate(m.renderRow(r), m.width)
 		if i == m.cursor && selectable(r) {
 			line = selected.Render(pad(stripTo(line, m.width), m.width))
 		}
@@ -535,8 +540,8 @@ func (m *Model) renderRow(r Row) string {
 		prefix := " " + arrow + " "
 		id := " " + shortID(t.ID)
 		room := m.width - lipgloss.Width(prefix+id)
-		if badge != "" {
-			badge = " " + truncate(badge, max(0, room-min(6, len([]rune(t.Title)))-1))
+		if badge = truncate(badge, room-min(6, lipgloss.Width(t.Title))-1); badge != "" {
+			badge = " " + badge
 		}
 		title := truncate(t.Title, room-lipgloss.Width(badge))
 		gap := strings.Repeat(" ", max(0, room-lipgloss.Width(title+badge)))
@@ -614,36 +619,18 @@ func shortID(id string) string {
 	return string(r[:3]) + "…" + string(r[len(r)-3:])
 }
 
+// truncate cuts s to n cells, ending it with … when cut.
 func truncate(s string, n int) string {
-	r := []rune(s)
-	if n <= 0 {
-		return ""
-	}
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:max(0, n-1)]) + "…"
+	return ansi.Truncate(s, max(0, n), "…")
 }
 
 // stripTo removes styling so a selected row renders in one style.
 func stripTo(s string, n int) string {
-	var b strings.Builder
-	inEsc := false
-	for _, r := range s {
-		switch {
-		case r == '\x1b':
-			inEsc = true
-		case inEsc && (r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z'):
-			inEsc = false
-		case !inEsc:
-			b.WriteRune(r)
-		}
-	}
-	return truncate(b.String(), n)
+	return truncate(ansi.Strip(s), n)
 }
 
 func pad(s string, n int) string {
-	if l := len([]rune(s)); l < n {
+	if l := lipgloss.Width(s); l < n {
 		return s + strings.Repeat(" ", n-l)
 	}
 	return s
