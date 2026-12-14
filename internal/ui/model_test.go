@@ -576,3 +576,18 @@ func TestSidebarFillsHeight(t *testing.T) {
 		}
 	}
 }
+
+func TestCollapseKeepsCursorOnTicket(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Profile: "default"}, state.Ticket{ID: "2", Profile: "default"})
+	selectRow(t, m, StepRow, "fix")
+	for i, r := range m.rows {
+		if r.Kind == StepRow && r.TicketID == "2" {
+			m.cursor = i
+		}
+	}
+	press(m, "h")
+	if r := m.rows[m.cursor]; r.Kind != TicketRow || r.TicketID != "2" {
+		t.Fatalf("cursor on %+v, want ticket 2", r)
+	}
+}

@@ -152,19 +152,29 @@ func (m *Model) evaluate() {
 	m.rebuild()
 }
 
+// rebuild lays the rows out again, keeping the cursor on the same row, else
+// on its ticket (a collapsed ticket's step), else at the same place (an
+// archived ticket's neighbor).
 func (m *Model) rebuild() {
 	var cur Row
-	if m.cursor < len(m.rows) {
-		cur = m.rows[m.cursor]
+	old := m.cursor
+	if old < len(m.rows) {
+		cur = m.rows[old]
 	}
 	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded, m.repos)
-	m.cursor = 0
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
 			return
 		}
 	}
+	for i, r := range m.rows {
+		if cur.TicketID != "" && r.Kind == TicketRow && r.TicketID == cur.TicketID {
+			m.cursor = i
+			return
+		}
+	}
+	m.cursor = max(0, min(old, len(m.rows)-1))
 	m.move(0)
 }
 
