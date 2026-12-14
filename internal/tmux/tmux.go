@@ -108,14 +108,17 @@ func (c Client) NewSession(ctx context.Context, name, dir string, argv []string)
 }
 
 // Split opens a pane to the right of target and leaves target width columns.
+// A zero width keeps tmux's even split.
 func (c Client) Split(ctx context.Context, target string, width int, spec PaneSpec) (string, error) {
 	args := append([]string{"split-window", "-h", "-P", "-F", "#{pane_id}", "-t", target}, spec.flags()...)
 	out, err := c.tmux(ctx, nil, append(args, spec.Argv...)...)
 	if err != nil {
 		return "", err
 	}
-	if _, err := c.tmux(ctx, nil, "resize-pane", "-t", target, "-x", strconv.Itoa(width)); err != nil {
-		return "", err
+	if width > 0 {
+		if _, err := c.tmux(ctx, nil, "resize-pane", "-t", target, "-x", strconv.Itoa(width)); err != nil {
+			return "", err
+		}
 	}
 	return strings.TrimSpace(out), nil
 }

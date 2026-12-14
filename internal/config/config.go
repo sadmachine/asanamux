@@ -131,7 +131,7 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 // DefaultKeys maps each sidebar action to its default keys.
 var DefaultKeys = map[string][]string{
-	"show": {"enter"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
+	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
 	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "help": {"?"}, "quit": {"q"},
 }
@@ -240,6 +240,10 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("%s: keys.%s: unknown action", path, action)
 		}
 		keys[action] = v
+		// Preserve shortcuts configured before the ticket reader was added.
+		if _, set := c.Keys["ticket"]; !set && slices.Contains(v, "T") {
+			keys["ticket"] = nil
+		}
 	}
 	c.Keys = keys
 	if err := c.sharedKey(); err != nil {

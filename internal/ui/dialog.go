@@ -41,6 +41,18 @@ func (m *Model) dialogView(under string) string {
 	return lipgloss.NewStyle().Height(m.height).Render(canvas.Render())
 }
 
+type ticketError string
+
+func (ticketError) handle(m *Model, _ tea.KeyPressMsg) tea.Cmd {
+	m.closeDialog()
+	return nil
+}
+
+func (e ticketError) render(width int, _ symbolSet) string {
+	return accent.Render("Cannot open ticket") + "\n\n" +
+		errStyle.Width(width).Render(string(e)) + "\n\n" + muted.Render("any key closes")
+}
+
 // textField is a one-line text input.
 type textField struct{ value []rune }
 
