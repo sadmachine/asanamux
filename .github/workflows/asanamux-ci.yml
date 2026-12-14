@@ -30,8 +30,13 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux
       - if: runner.os == 'macOS'
         run: brew install tmux
-      - run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - run: go mod tidy -diff
-      - run: go vet ./...
-      - run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      # Static checks see the same code on every OS, so only Linux runs them.
+      - if: runner.os == 'Linux'
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - if: runner.os == 'Linux'
+        run: go mod tidy -diff
+      - if: runner.os == 'Linux'
+        run: go vet ./...
+      - if: runner.os == 'Linux'
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - run: go test -race ./...
