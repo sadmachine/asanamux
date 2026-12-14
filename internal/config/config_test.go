@@ -73,7 +73,7 @@ func TestLoadRejectsSharedKey(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), `"r"`) || !strings.Contains(err.Error(), "keys.next") || !strings.Contains(err.Error(), "keys.review") {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := Load(writeConfig(t, "[keys]\nnext = [\"r\"]\nreview = [\"R\"]\n")); err != nil {
+	if _, err := Load(writeConfig(t, "[keys]\nnext = [\"r\"]\nreview = [\"v\"]\n")); err != nil {
 		t.Fatal(err)
 	}
 }

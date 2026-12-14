@@ -57,14 +57,29 @@ func TestPasteWithoutEnter(t *testing.T) {
 
 func TestPanesParses(t *testing.T) {
 	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
-		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\n%4\t0\t\tasanamux\n"}, nil
+		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\n%4\t0\t\tasanamux\t1\n"}, nil
 	}}
 	got, err := (Client{Run: f}).Panes(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%4"].Dead {
+	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%3"].Summary || got["%4"].Dead || !got["%4"].Summary {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMarkSummaryAndRespawnArgv(t *testing.T) {
+	f := &cmdrun.Fake{}
+	c := Client{Run: f}
+	if err := c.MarkSummary(context.Background(), "%4"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Respawn(context.Background(), "%4", PaneSpec{Argv: []string{"/bin/asanamux", "summary", "42"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := argv(f.Recorded()[0]) + "\n" + argv(f.Recorded()[1])
+	if got != "tmux set-option -p -t %4 @asanamux-summary 1\ntmux respawn-pane -k -t %4 /bin/asanamux summary 42" {
+		t.Fatalf("got\n%s", got)
 	}
 }
 

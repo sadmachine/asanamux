@@ -78,6 +78,8 @@ type Model struct {
 	refreshing, refreshAgain bool
 	polling, pollAgents      bool
 	tickGen                  int
+	// reloading asks the caller to start a fresh sidebar once this one quits.
+	reloading bool
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -316,11 +318,50 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.findCleanup(true)
 	case "help":
 		m.openHelp()
+	case "reload":
+		return m.reload()
 	case "quit":
 		m.fail(m.deps.Tmux.Detach(context.Background()))
 	}
 	return nil
 }
+
+// reload quits so the caller can start the sidebar again on the asanamux
+// binary and config now on disk, once `asanamux check` passes with them.
+// Summary panes restart on the new binary too; chats, steps, and Hunk
+// windows keep running.
+func (m *Model) reload() tea.Cmd {
+	ctx := context.Background()
+	r, err := m.deps.Run.Run(ctx, cmdrun.Cmd{Argv: []string{m.deps.Self, "check"}})
+	if err == nil && r.ExitCode != 0 {
+		err = errors.New(cmp.Or(strings.TrimSpace(r.Stderr), "asanamux check failed"))
+	}
+	if err != nil {
+		m.status = "Cannot reload: " + err.Error()
+		return nil
+	}
+	m.syncPanes()
+	for pane, info := range m.panes {
+		switch {
+		case !info.Summary:
+		case pane != m.shown:
+			_ = m.deps.Tmux.Kill(ctx, pane)
+		default:
+			argv := []string{m.deps.Self, "summary"}
+			for id, p := range m.summary {
+				if p == pane {
+					argv = append(argv, id)
+				}
+			}
+			_ = m.deps.Tmux.Respawn(ctx, pane, tmux.PaneSpec{Argv: argv})
+		}
+	}
+	m.reloading = true
+	return tea.Quit
+}
+
+// Reloading reports whether the sidebar quit to be started again.
+func (m *Model) Reloading() bool { return m.reloading }
 
 func (m *Model) openTicket(id string, comment bool) error {
 	bin, err := exec.LookPath("asanamate")
@@ -433,12 +474,14 @@ func (m *Model) summaryPane(id string) string {
 	if t := m.ticket(id); t != nil {
 		home = t.Repo
 	}
-	p, err := m.deps.Tmux.NewParkedPane(context.Background(), tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
+	ctx := context.Background()
+	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
 	if m.fail(err) {
 		return ""
 	}
 	m.summary[id] = p
-	m.panes[p] = tmux.PaneInfo{Session: tmux.Park}
+	m.panes[p] = tmux.PaneInfo{Session: tmux.Park, Summary: true}
+	m.fail(m.deps.Tmux.MarkSummary(ctx, p))
 	return p
 }
 
@@ -451,8 +494,8 @@ func (m *Model) syncPanes() {
 }
 
 // display swaps pane into the work slot, recreating the slot when its pane
-// is gone (tmux restarted, or the pane was killed). A ticket summary swapped
-// out is closed, since it would keep reading git while parked.
+// is gone (tmux restarted, or the pane was killed). A summary swapped out is
+// closed, since it would keep reading git while parked.
 func (m *Model) display(pane string) {
 	if pane == m.shown {
 		return
@@ -465,16 +508,19 @@ func (m *Model) display(pane string) {
 			return
 		}
 		m.shown = slot
-		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main}
+		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main, Summary: true}
+		m.fail(m.deps.Tmux.MarkSummary(ctx, slot))
 	}
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
 	old := m.shown
 	m.shown = pane
+	if m.panes[old].Summary {
+		_ = m.deps.Tmux.Kill(ctx, old)
+	}
 	for id, p := range m.summary {
 		if p == old {
-			_ = m.deps.Tmux.Kill(ctx, p)
 			delete(m.summary, id)
 		}
 	}

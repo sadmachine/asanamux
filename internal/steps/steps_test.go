@@ -49,7 +49,7 @@ func setup(t *testing.T, chats ...state.Chat) *env {
 					if p.Dead {
 						dead = "1"
 					}
-					b.WriteString(id + "\t" + dead + "\t0\tasanamux-park\n")
+					b.WriteString(id + "\t" + dead + "\t0\tasanamux-park\t\n")
 				}
 				return cmdrun.Result{Stdout: b.String()}, nil
 			case "new-window", "new-session":

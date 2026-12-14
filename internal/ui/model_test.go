@@ -28,6 +28,8 @@ type fakeTmux struct {
 	panes    map[string]bool // pane id -> alive
 	failSwap bool
 	hunks    map[string]string // Hunk window pane -> repo
+	summary  map[string]bool   // panes marked as summaries
+	checkErr string            // stderr of a failing `asanamux check`
 	next     int
 	calls    []string
 }
@@ -46,7 +48,15 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			}
 		}
 		return cmdrun.Result{Stdout: `{"sessions":[` + strings.Join(list, ",") + `]}`}, nil
+	case c.Argv[0] == "/bin/asanamux" && f.checkErr != "":
+		return cmdrun.Result{ExitCode: 1, Stderr: f.checkErr}, nil
 	case c.Argv[0] != "tmux":
+		return cmdrun.Result{}, nil
+	case c.Argv[1] == "set-option" && c.Argv[5] == "@asanamux-summary":
+		if f.summary == nil {
+			f.summary = map[string]bool{}
+		}
+		f.summary[c.Argv[4]] = true
 		return cmdrun.Result{}, nil
 	case c.Argv[1] == "respawn-pane" && slices.Contains(c.Argv, "hunk"):
 		if f.hunks == nil {
@@ -61,7 +71,11 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			if alive {
 				dead = "0"
 			}
-			b.WriteString(id + "\t" + dead + "\t0\tasanamux\n")
+			mark := ""
+			if f.summary[id] {
+				mark = "1"
+			}
+			b.WriteString(id + "\t" + dead + "\t0\tasanamux\t" + mark + "\n")
 		}
 		return cmdrun.Result{Stdout: b.String()}, nil
 	case c.Argv[1] == "swap-pane" && (f.failSwap || !f.panes[c.Argv[4]] || !f.panes[c.Argv[6]]):
@@ -351,6 +365,61 @@ func TestSummaryClosedWhenSwappedOut(t *testing.T) {
 	}
 	if _, ok := m.summary["42"]; ok {
 		t.Fatal("closed summary still recorded")
+	}
+}
+
+// The work pane a sidebar starts with may be a summary it did not open: the
+// session's first one, or the one on screen before a reload. Its mark still
+// closes it once swapped out.
+func TestUntrackedSummaryClosedWhenSwappedOut(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}, summary: map[string]bool{"%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	selectRow(t, m, ChatRow, "c1")
+	press(m, "enter")
+	if got := ft.called("tmux kill-pane"); len(got) != 1 || got[0] != "tmux kill-pane -t %2" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Reload restarts the summary on screen on the new binary and closes parked
+// ones, which the new sidebar would not know; chats keep running.
+func TestReloadRestartsSummaries(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%5": true, "%9": true}, summary: map[string]bool{"%5": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	selectRow(t, m, TicketRow, "42")
+	press(m, "enter")
+	shown := m.summary["42"]
+	respawn := "tmux respawn-pane -k -t " + shown
+	before := len(ft.called(respawn))
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'R', Text: "R"})
+	if !m.Reloading() || cmd == nil {
+		t.Fatalf("not reloading: %q", m.status)
+	}
+	if _, ok := cmd().(tea.QuitMsg); !ok {
+		t.Fatal("reload does not quit")
+	}
+	if got := ft.called("/bin/asanamux check"); len(got) != 1 {
+		t.Fatalf("check: %v", got)
+	}
+	if got := ft.called("tmux kill-pane"); len(got) != 1 || got[0] != "tmux kill-pane -t %5" {
+		t.Fatalf("kills: %v", got)
+	}
+	if got := ft.called(respawn)[before:]; len(got) != 1 || got[0] != respawn+" /bin/asanamux summary 42" {
+		t.Fatalf("respawn: %v", got)
+	}
+}
+
+// A reload whose new binary or config fails `asanamux check` would leave no
+// sidebar, so it keeps this one and says why.
+func TestReloadKeepsSidebarWhenCheckFails(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}, summary: map[string]bool{"%2": true}, checkErr: "asanamux: config.toml: unknown key foo\n"}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'R', Text: "R"})
+	if m.Reloading() || cmd != nil || m.status != "Cannot reload: asanamux: config.toml: unknown key foo" {
+		t.Fatalf("reloading %v, status %q", m.Reloading(), m.status)
+	}
+	if got := ft.called("tmux kill-pane"); len(got) != 0 {
+		t.Fatalf("kills: %v", got)
 	}
 }
 

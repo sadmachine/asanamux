@@ -30,7 +30,7 @@ func TestEnsureSessionCreatesLayout(t *testing.T) {
 		got = append(got, strings.Join(c.Argv, " "))
 	}
 	all := strings.Join(got, "\n")
-	for _, want := range []string{"new-session -d -P -F #{pane_id} -s asanamux", "/bin/asanamux ui", "split-window -h", "/bin/asanamux summary", "resize-pane -t %1 -x 36"} {
+	for _, want := range []string{"new-session -d -P -F #{pane_id} -s asanamux", "/bin/asanamux ui", "split-window -h", "/bin/asanamux summary", "resize-pane -t %1 -x 36", "set-option -p -t %2 @asanamux-summary 1"} {
 		if !strings.Contains(all, want) {
 			t.Fatalf("missing %q in\n%s", want, all)
 		}

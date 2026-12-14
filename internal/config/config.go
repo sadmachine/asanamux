@@ -133,7 +133,7 @@ func (d *Duration) UnmarshalText(b []byte) error {
 var DefaultKeys = map[string][]string{
 	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
-	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "help": {"?"}, "quit": {"q"},
+	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
 }
 
 // NavKeys move, expand, and quit in the sidebar. They are handled before
