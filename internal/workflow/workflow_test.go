@@ -86,7 +86,7 @@ func TestNewCommitsReopenReview(t *testing.T) {
 	if v.Steps[1].Status != Available || v.Unreviewed != 1 {
 		t.Fatalf("%s %d", statuses(v), v.Unreviewed)
 	}
-	if !reflect.DeepEqual(v.Reasons, []string{"1 new commits since review"}) || v.Group != NeedsYou {
+	if !reflect.DeepEqual(v.Reasons, []string{"1 new commit since review"}) || v.Group != NeedsYou {
 		t.Fatalf("%v %v", v.Reasons, v.Group)
 	}
 }
