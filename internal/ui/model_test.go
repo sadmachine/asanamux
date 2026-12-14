@@ -434,24 +434,30 @@ func TestTicketBadgeFitsBesideLongTitle(t *testing.T) {
 	t.Fatal("no row for 42")
 }
 
-func TestTicketRowPutsShortIDLast(t *testing.T) {
+// The ID sits last, whole when the row has room and shortened to its ends
+// when it does not.
+func TestTicketRowPutsIDLast(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "1221288423553151", Title: "Fix nav", Profile: "default"},
 		state.Ticket{ID: "43", Title: "Add footer", Profile: "default"})
-	m.width = 42
-	want := map[string]string{"Fix nav": "122…151", "Add footer": "43"}
-	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
-		for title, id := range want {
-			if strings.Contains(line, title) {
-				if !strings.HasSuffix(line, " "+id) || lipgloss.Width(line) != m.width || strings.Index(line, title) > 4 {
-					t.Fatalf("row %q (%d cells)", line, lipgloss.Width(line))
+	for width, want := range map[int]map[string]string{
+		42: {"Fix nav": "1221288423553151", "Add footer": "43"},
+		24: {"Fix nav": "122…151", "Add footer": "43"},
+	} {
+		m.width = width
+		for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+			for title, id := range want {
+				if strings.Contains(line, title) {
+					if !strings.HasSuffix(line, " "+id) || lipgloss.Width(line) != m.width || strings.Index(line, title) > 4 {
+						t.Fatalf("width %d: row %q (%d cells)", width, line, lipgloss.Width(line))
+					}
+					delete(want, title)
 				}
-				delete(want, title)
 			}
 		}
-	}
-	if len(want) > 0 {
-		t.Fatalf("no rows for %v", want)
+		if len(want) > 0 {
+			t.Fatalf("width %d: no rows for %v", width, want)
+		}
 	}
 }
 
