@@ -10,16 +10,21 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  test:
-    strategy:
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+  changes:
+    uses: ./.github/workflows/companion-changes.yml
+
+  # GitHub evaluates job conditions before matrix expansion. Give each
+  # required check its exact name even when no runner starts.
+  test-ubuntu:
+    name: test (ubuntu-latest)
+    needs: changes
+    if: &run_checks ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.skip_mux != 'true') }}
+    runs-on: ubuntu-latest
     timeout-minutes: 20
-    defaults:
+    defaults: &defaults
       run:
         working-directory: packages/asanamux
-    steps:
+    steps: &checks
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -40,3 +45,12 @@ jobs:
       - if: runner.os == 'Linux'
         run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
       - run: go test -race ./...
+
+  test-macos:
+    name: test (macos-latest)
+    needs: changes
+    if: *run_checks
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults: *defaults
+    steps: *checks
