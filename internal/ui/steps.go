@@ -17,7 +17,10 @@ type stepStartedMsg struct {
 	err  error
 }
 
-type pollMsg struct{ err error }
+type pollMsg struct {
+	drafts []string
+	err    error
+}
 
 func (m *Model) stepRunner() steps.Runner {
 	return steps.Runner{Cfg: m.deps.Cfg, Store: m.deps.Store, Tmux: m.deps.Tmux, Run: m.deps.Run, Git: m.deps.Git, Chats: m.starter()}
@@ -142,13 +145,17 @@ func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
 	m.polling, m.pollAgents = true, false
 	r, panes, repos := m.stepRunner(), maps.Clone(m.panes), maps.Clone(m.repos)
 	return func() tea.Msg {
-		var err error
+		var msg pollMsg
 		for _, id := range ids {
-			if e := r.Poll(context.Background(), id, panes, repos[id], checkAgents); e != nil {
-				err = e
+			saved, err := r.Poll(context.Background(), id, panes, repos[id], checkAgents)
+			if saved {
+				msg.drafts = append(msg.drafts, id)
+			}
+			if err != nil {
+				msg.err = err
 			}
 		}
-		return pollMsg{err}
+		return msg
 	}
 }
 

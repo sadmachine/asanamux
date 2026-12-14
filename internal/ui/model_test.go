@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -102,6 +104,23 @@ func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, 
 	m.shown = "%2"
 	m.apply(d.snapshot(context.Background(), false, nil))
 	return m, run
+}
+
+func TestTicketAndSavedDraftPanes(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "asanamate"), []byte("#!/bin/sh\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"})
+	press(m, "T")
+	m.Update(pollMsg{drafts: []string{"73"}})
+	m.Update(pollMsg{})
+	calls := ft.called("tmux split-window")
+	if len(calls) != 2 || !strings.HasSuffix(calls[0], "asanamate read 42") || !strings.HasSuffix(calls[1], "asanamate read --comment 73") || !strings.Contains(calls[1], "-t %2 ") {
+		t.Fatalf("splits: %v", calls)
+	}
 }
 
 func press(m *Model, key string) {
