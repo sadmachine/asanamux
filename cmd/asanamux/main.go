@@ -52,7 +52,7 @@ func run(args []string) int {
 			case "summary":
 				return runSummary(ctx, args[1:], st, cfg)
 			case "ui":
-				return runUI(cfg, st)
+				return runUI(ctx, cfg, st)
 			case "check":
 				_, err := st.Load()
 				return err
