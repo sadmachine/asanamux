@@ -28,6 +28,7 @@ var actions = []action{
 	{"dismiss", "dismiss", "dismiss the ticket's draft badge"},
 	{"cleanup", "cleanup", "look for merged worktrees to remove"},
 	{"archive", "archive", "archive the ticket"},
+	{"reload", "reload", "restart on the installed asanamux and config"},
 	{"help", "keys", "show these keys"},
 	{"quit", "detach", "detach from asanamux"},
 }

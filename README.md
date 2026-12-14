@@ -55,6 +55,11 @@ the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
 the work pane, so nothing restarts when you switch tickets.
 
+After `go install` or a config edit, press `R` to reload. The sidebar
+checks that the new binary loads your config, then restarts itself and the
+ticket summaries on it. Chats, steps, and Hunk windows keep running. When
+the check fails, the sidebar stays and shows the error.
+
 The sidebar groups tickets into **needs you** (an agent waiting, a step
 ready or failed, a draft waiting, or done but unpushed), **working**, and
 **done**. An expanded ticket lists its steps as a checklist; each chat sits
@@ -76,12 +81,13 @@ under the step named after its kind, and other chats follow under `chats`.
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
+| `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
 | `?` | list every key |
 | `q` | detach |
 
 Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
-`cleanup`, `archive`, `help`, `quit`. The footer and the `?` list show
+`cleanup`, `archive`, `reload`, `help`, `quit`. The footer and the `?` list show
 the keys you set. Each key serves one action, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 

@@ -29,7 +29,7 @@ var hold = []string{"sleep", "86400"}
 const holdArgv = "sleep 86400"
 
 // summaryOption marks a pane running `asanamux summary`, so any sidebar,
-// including one started after another exits, closes it once it is off screen.
+// including one started by a reload, closes it once it is off screen.
 const summaryOption = "@asanamux-summary"
 
 // Client runs tmux. A non-empty Socket selects a private server (tmux -L).
@@ -148,12 +148,18 @@ func (c Client) NewParkedPane(ctx context.Context, spec PaneSpec) (string, error
 	if _, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, "remain-on-exit", "on"); err != nil {
 		return "", err
 	}
-	args := append([]string{"respawn-pane", "-k", "-t", pane}, spec.flags()...)
-	if _, err := c.tmux(ctx, nil, append(args, spec.Argv...)...); err != nil {
+	if err := c.Respawn(ctx, pane, spec); err != nil {
 		_ = c.Kill(ctx, pane)
 		return "", err
 	}
 	return pane, nil
+}
+
+// Respawn replaces pane's command with spec, keeping the pane and its place.
+func (c Client) Respawn(ctx context.Context, pane string, spec PaneSpec) error {
+	args := append([]string{"respawn-pane", "-k", "-t", pane}, spec.flags()...)
+	_, err := c.tmux(ctx, nil, append(args, spec.Argv...)...)
+	return err
 }
 
 // MarkSummary marks pane as a ticket summary; Panes reports the mark.

@@ -68,12 +68,17 @@ func TestPanesParses(t *testing.T) {
 	}
 }
 
-func TestMarkSummaryArgv(t *testing.T) {
+func TestMarkSummaryAndRespawnArgv(t *testing.T) {
 	f := &cmdrun.Fake{}
-	if err := (Client{Run: f}).MarkSummary(context.Background(), "%4"); err != nil {
+	c := Client{Run: f}
+	if err := c.MarkSummary(context.Background(), "%4"); err != nil {
 		t.Fatal(err)
 	}
-	if got := argv(f.Recorded()[0]); got != "tmux set-option -p -t %4 @asanamux-summary 1" {
+	if err := c.Respawn(context.Background(), "%4", PaneSpec{Argv: []string{"/bin/asanamux", "summary", "42"}}); err != nil {
+		t.Fatal(err)
+	}
+	got := argv(f.Recorded()[0]) + "\n" + argv(f.Recorded()[1])
+	if got != "tmux set-option -p -t %4 @asanamux-summary 1\ntmux respawn-pane -k -t %4 /bin/asanamux summary 42" {
 		t.Fatalf("got\n%s", got)
 	}
 }
