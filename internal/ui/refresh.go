@@ -34,6 +34,17 @@ type snapshotMsg struct {
 // remotes to ask merge request providers, and clears drafts that are no
 // longer waiting.
 func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapshotMsg {
+	return d.read(ctx, slow, prevPRs, "")
+}
+
+// ticketSnapshot reads what one ticket's summary shows: state, panes,
+// agents, and the ticket's git facts.
+func (d Deps) ticketSnapshot(ctx context.Context, id string) snapshotMsg {
+	return d.read(ctx, false, nil, id)
+}
+
+// read is a snapshot of every ticket, or of only the one named.
+func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string) snapshotMsg {
 	msg := snapshotMsg{repos: map[string][]gitfacts.Repo{}, agents: map[string]agentsrc.Row{}, prs: prevPRs, slow: slow}
 	fail := func(what string, err error) {
 		if err != nil {
@@ -59,7 +70,7 @@ func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapsho
 	}
 	var refs []prs.TicketRef
 	for _, t := range msg.state.Tickets {
-		if t.Archived {
+		if t.Archived || only != "" && t.ID != only {
 			continue
 		}
 		for id, row := range agentsrc.Match(t.Chats, rows) {

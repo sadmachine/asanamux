@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
@@ -93,29 +92,4 @@ func withDeps(fn func(config.Config, state.Store) error) error {
 		return err
 	}
 	return fn(cfg, st)
-}
-
-// runSummary prints a ticket summary every 5 seconds until asanamux closes
-// the pane.
-func runSummary(ctx context.Context, args []string, st state.Store, cfg config.Config) error {
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		var t state.Ticket
-		if len(args) > 0 {
-			if s, err := st.Load(); err == nil {
-				if p := s.Ticket(args[0]); p != nil {
-					t = *p
-				}
-			}
-		}
-		v, repos := ticketFacts(ctx, cfg, cmdrun.Exec{}, t)
-		fmt.Print("\033[H\033[2J")
-		writeSummary(os.Stdout, t, v, repos)
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-tick.C:
-		}
-	}
 }

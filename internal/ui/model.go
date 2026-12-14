@@ -484,7 +484,7 @@ func (m *Model) alive(pane string) bool {
 }
 
 // show swaps the row's pane into the work slot and focuses it: a live chat's
-// own pane, else the ticket's summary pane. A commit opens in Hunk, and a
+// own pane, else the ticket's summary pane, which keeps focus here. A commit opens in Hunk, and a
 // stopped chat that can resume is resumed.
 func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
@@ -517,8 +517,9 @@ func (m *Model) show(r Row) tea.Cmd {
 			}
 		}
 	}
+	// The summary takes no keys, so focus stays here, where its keys work.
 	if target := m.summaryPane(t.ID); target != "" {
-		m.showFocused(target)
+		m.display(target)
 	}
 	return nil
 }

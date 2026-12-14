@@ -42,14 +42,21 @@ func (m *Model) closeDialog() {
 
 // frame boxes body with title set into the top edge, in the accent color.
 func (m *Model) frame(title, body string, width int) string {
-	b := m.sym.border
-	edge := lipgloss.NewStyle().Foreground(lipgloss.Color("4"))
-	box := lipgloss.NewStyle().Border(b).BorderTop(false).BorderForeground(lipgloss.Color("4")).Padding(0, 1).Render(lipgloss.NewStyle().Width(width).Render(body))
-	w := lipgloss.Width(box)
+	return box(m.sym, accent.Render(title), body, width, "4")
+}
+
+// box draws body, width cells wide, in a border of ANSI color with the
+// styled title set into the top edge.
+func box(sym symbolSet, title, body string, width int, color string) string {
+	b := sym.border
+	edge := lipgloss.NewStyle().Foreground(lipgloss.Color(color))
+	inner := lipgloss.NewStyle().Width(width).Render(body)
+	boxed := lipgloss.NewStyle().Border(b).BorderTop(false).BorderForeground(lipgloss.Color(color)).Padding(0, 1).Render(inner)
+	w := lipgloss.Width(boxed)
 	lead := b.TopLeft + b.Top + " "
 	title = truncate(title, max(1, w-lipgloss.Width(lead)-3))
 	fill := max(0, w-lipgloss.Width(lead)-lipgloss.Width(title)-2)
-	return edge.Render(lead) + accent.Render(title) + " " + edge.Render(strings.Repeat(b.Top, fill)+b.TopRight) + "\n" + box
+	return edge.Render(lead) + title + " " + edge.Render(strings.Repeat(b.Top, fill)+b.TopRight) + "\n" + boxed
 }
 
 func (m *Model) dialogView(under string) string {

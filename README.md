@@ -62,6 +62,12 @@ you, and the keys for the selected row. Press `M-s` (`sidebar.focus_key`)
 in any asanamux pane to return to the sidebar; in other sessions the key
 passes through.
 
+A ticket with nothing of its own to show opens its summary card: its
+steps left to right, what to do next and the sidebar key for it, and
+cards for its repos, commits and their review, handoff note, chats, merge
+requests, and ticket details. With no ticket selected, the work pane
+welcomes you with a check of the tools asanamux runs.
+
 After `go install` or a config edit, press `R` to reload. The sidebar
 checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
@@ -81,7 +87,7 @@ to read marked.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; on a ticket, the waiting or idle chat it needs you for; runs a ready step; resumes a stopped chat |
+| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; runs a ready step; resumes a stopped chat |
 | `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the ticket's next ready step |

@@ -323,14 +323,19 @@ func (m *Model) pipeline(v workflow.View) string {
 // renderStep is a step's marker and name, with its progress, time, or type
 // at the right.
 func (m *Model) renderStep(r Row) (string, string) {
-	var s workflow.StepView
 	for _, sv := range m.views[r.TicketID].Steps {
 		if sv.Key == r.StepKey {
-			s = sv
+			glyph, name, right := m.stepLook(m.ticket(r.TicketID), sv)
+			return glyph + " " + name, right
 		}
 	}
-	t := m.ticket(r.TicketID)
-	glyph, name, right := muted.Render(m.sym.pending), muted.Render(s.Key), ""
+	return "", ""
+}
+
+// stepLook is a step's styled marker and name, and its progress, time, or
+// type.
+func (m *Model) stepLook(t *state.Ticket, s workflow.StepView) (glyph, name, right string) {
+	glyph, name = muted.Render(m.sym.pending), muted.Render(s.Key)
 	switch s.Status {
 	case workflow.Done:
 		glyph, name = okStyle.Render(m.sym.done), s.Key
@@ -348,20 +353,25 @@ func (m *Model) renderStep(r Row) (string, string) {
 	}
 	switch {
 	case s.Type == config.StepReview && s.Status != workflow.Pending:
-		q := review.Queue(m.repos[r.TicketID], t.Reviewed)
-		done := 0
-		for _, it := range q {
-			if it.Reviewed {
-				done++
-			}
-		}
-		right = m.bar(done, len(q)) + muted.Render(fmt.Sprintf(" %d/%d", done, len(q)))
+		done, total := m.reviewed(t)
+		right = m.bar(done, total) + muted.Render(fmt.Sprintf(" %d/%d", done, total))
 	case s.Detail != "":
 		right = muted.Render(s.Detail)
 	case right == "" && s.Type != config.StepChat && s.Status != workflow.Done:
 		right = muted.Render(s.Type)
 	}
-	return glyph + " " + name, right
+	return glyph, name, right
+}
+
+// reviewed counts a ticket's reviewed commits and all its commits.
+func (m *Model) reviewed(t *state.Ticket) (done, total int) {
+	q := review.Queue(m.repos[t.ID], t.Reviewed)
+	for _, it := range q {
+		if it.Reviewed {
+			done++
+		}
+	}
+	return done, len(q)
 }
 
 // bar draws n of total as filled cells, at most 5.

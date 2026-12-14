@@ -341,13 +341,18 @@ func TestEnterOnChatFocusesIt(t *testing.T) {
 	}
 }
 
-func TestEnterOnTicketFocusesSummary(t *testing.T) {
+// The summary takes no keys, so enter shows it and keeps focus in the
+// sidebar, where its keys work.
+func TestEnterOnTicketShowsSummaryKeepingFocus(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
 	selectRow(t, m, TicketRow, "42")
 	press(m, "enter")
-	if got := ft.called("tmux select-pane"); len(got) != 1 || got[0] != "tmux select-pane -t "+m.summary["42"] {
-		t.Fatalf("%v", got)
+	if m.shown != m.summary["42"] || m.shown == "" {
+		t.Fatalf("shown %q, summary %q", m.shown, m.summary["42"])
+	}
+	if got := ft.called("tmux select-pane"); len(got) != 0 {
+		t.Fatalf("focused: %v", got)
 	}
 }
 
