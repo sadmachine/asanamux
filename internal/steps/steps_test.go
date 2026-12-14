@@ -150,16 +150,16 @@ func TestAgentCheckCompletes(t *testing.T) {
 	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
 	_, _ = e.r.Start(context.Background(), "42", "dev push", "")
 	e.replies["check-dev"] = cmdrun.Result{ExitCode: 1}
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
 	if e.step(t, "dev push").Status != "running" {
 		t.Fatal("finished on a failing check")
 	}
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 	if n := len(e.calls("check-dev")); n != 1 {
 		t.Fatalf("check ran %d times; want only on checkAgents", n)
 	}
 	e.replies["check-dev"] = cmdrun.Result{}
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, true)
 	if e.step(t, "dev push").Status != "done" {
 		t.Fatal("not done")
 	}
@@ -185,12 +185,12 @@ func TestCommandPaneExit(t *testing.T) {
 			t.Fatalf("%v", respawn)
 		}
 		e.panes["%50"] = tmux.PaneInfo{}
-		_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+		_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 		if e.step(t, "lint").Status != "running" {
 			t.Fatal("finished while running")
 		}
 		e.panes["%50"] = tmux.PaneInfo{Dead: true, ExitStatus: tc.status}
-		_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+		_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 		if got := e.step(t, "lint"); got.Status != tc.want.Status || got.Detail != tc.want.Detail {
 			t.Fatalf("status %d: %+v", tc.status, got)
 		}
@@ -201,7 +201,7 @@ func TestCommandPaneGone(t *testing.T) {
 	e := setup(t)
 	e.done("dev push")
 	_, _ = e.r.Start(context.Background(), "42", "lint", "")
-	_ = e.r.Poll(context.Background(), "42", map[string]tmux.PaneInfo{}, repos, false)
+	_, _ = e.r.Poll(context.Background(), "42", map[string]tmux.PaneInfo{}, repos, false)
 	if got := e.step(t, "lint"); got.Status != "failed" || !strings.Contains(got.Detail, "closed") {
 		t.Fatalf("%+v", got)
 	}
@@ -218,12 +218,16 @@ func TestDraftSavesAndBadges(t *testing.T) {
 	if !strings.Contains(sent, "This is a  change.") || !strings.Contains(sent, draft) {
 		t.Fatalf("prompt %q", sent)
 	}
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if saved, err := e.r.Poll(context.Background(), "42", e.panes, repos, false); err != nil || saved {
+		t.Fatalf("saved=%v err=%v", saved, err)
+	}
 	if len(e.calls("save-draft")) != 0 {
 		t.Fatal("saved before the agent wrote the file")
 	}
 	_ = os.WriteFile(draft, []byte("@PM on dev and branch!"), 0o600)
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if saved, err := e.r.Poll(context.Background(), "42", e.panes, repos, false); err != nil || !saved {
+		t.Fatalf("saved=%v err=%v", saved, err)
+	}
 	save := e.calls("save-draft")
 	if len(save) != 1 || cmdrun.StdinText(save[0]) != "@PM on dev and branch!" || save[0].Argv[1] != "42" {
 		t.Fatalf("%v", save)
@@ -244,7 +248,9 @@ func TestDraftCommandFails(t *testing.T) {
 	draft := filepath.Join(e.r.Store.Dir, "tickets", "42", "draft.md")
 	_ = os.WriteFile(draft, []byte("text"), 0o600)
 	e.replies["save-draft"] = cmdrun.Result{ExitCode: 1, Stderr: "asanamate: draft: a draft already exists for 42\nmore"}
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if saved, err := e.r.Poll(context.Background(), "42", e.panes, repos, false); err != nil || saved {
+		t.Fatalf("saved=%v err=%v", saved, err)
+	}
 	got := e.step(t, "comment")
 	if got.Status != "failed" || got.Detail != "asanamate: draft: a draft already exists for 42" {
 		t.Fatalf("%+v", got)
@@ -260,7 +266,7 @@ func TestDraftStartClearsOldFile(t *testing.T) {
 	dir, _ := e.r.Store.TicketDir("42")
 	_ = os.WriteFile(filepath.Join(dir, "draft.md"), []byte("stale"), 0o600)
 	_, _ = e.r.Start(context.Background(), "42", "comment", "")
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 	if len(e.calls("save-draft")) != 0 {
 		t.Fatal("saved a stale draft")
 	}
@@ -272,7 +278,7 @@ func TestAutoStepStarts(t *testing.T) {
 		s.Ticket("42").Steps = map[string]state.StepState{"fix": {Status: "done"}, "dev push": {Status: "done"}, "lint": {Status: "done"}, "comment": {Status: "skipped"}}
 		return nil
 	})
-	_ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 	if len(e.calls("tmux respawn-pane")) != 1 || e.step(t, "auto").Status != "running" {
 		t.Fatalf("auto step not started: %+v", e.step(t, "auto"))
 	}

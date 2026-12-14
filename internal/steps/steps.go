@@ -206,22 +206,23 @@ func (r Runner) sendToChat(ctx context.Context, tk ticket, prompt string) (strin
 }
 
 // Poll finishes running steps whose work is done and starts auto steps.
-// Agent checks run only when checkAgents, since they may fetch.
-func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux.PaneInfo, repos []gitfacts.Repo, checkAgents bool) error {
+// It reports a newly saved draft once, after recording the completed step.
+func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux.PaneInfo, repos []gitfacts.Repo, checkAgents bool) (bool, error) {
 	s, err := r.Store.Load()
 	if err != nil {
-		return err
+		return false, err
 	}
 	t := s.Ticket(ticketID)
 	if t == nil || t.Archived {
-		return nil
+		return false, nil
 	}
 	p, ok := r.Cfg.Profile(t.Profile)
 	if !ok {
-		return nil
+		return false, nil
 	}
 	labels := workflow.Labels(p, repos)
 	var errs []error
+	saved := false
 	for _, step := range p.Steps {
 		cur := t.Steps[step.Key()]
 		if cur.Status != state.StatusRunning {
@@ -230,7 +231,11 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 		next, also, err := r.check(ctx, *t, step, cur, panes, repos, labels, checkAgents)
 		errs = append(errs, err)
 		if next.Status != cur.Status || next.Detail != cur.Detail {
-			errs = append(errs, r.setStep(t.ID, step.Key(), next, also))
+			storeErr := r.setStep(t.ID, step.Key(), next, also)
+			errs = append(errs, storeErr)
+			if storeErr == nil && step.Type == config.StepDraft && next.Status == state.StatusDone {
+				saved = true
+			}
 		}
 	}
 	if s, err = r.Store.Load(); err == nil {
@@ -248,7 +253,7 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 			}
 		}
 	}
-	return errors.Join(errs...)
+	return saved, errors.Join(errs...)
 }
 
 func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur state.StepState, panes map[string]tmux.PaneInfo,

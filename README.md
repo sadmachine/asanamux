@@ -15,7 +15,7 @@ those contracts works.
 
 - tmux 3.2 or later
 - git
-- asanamate on `PATH`, for the optional `T` shortcut
+- asanamate on `PATH` for `T` and draft review (`read --comment`)
 - Hunk 0.25 or later, for review
 - the agent CLIs you configure (Claude Code, Codex, ...)
 
@@ -96,7 +96,7 @@ exits 0 in its repo. Step types:
 | `review` | lists every commit across the touched repos for Hunk | every commit is reviewed |
 | `agent` | sends `prompt` to the newest fix chat (or starts one) and presses Enter | `check` exits 0 (checked every minute) |
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
-| `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` | the draft is saved |
+| `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | every repo has a merge request |
 
 Steps run only when you trigger them, unless `auto = true`. Review opens

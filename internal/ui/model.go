@@ -5,6 +5,7 @@ package ui
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"os/exec"
 	"slices"
@@ -215,6 +216,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollMsg:
 		m.polling = false
 		m.fail(msg.err)
+		for _, id := range msg.drafts {
+			if err := m.openTicket(id, true); err != nil {
+				m.status = "Draft saved. Cannot open ticket: " + err.Error()
+			}
+		}
 	case stepStartedMsg:
 		return m, m.stepStarted(msg)
 	case tickMsg:
@@ -280,7 +286,9 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "ticket":
 		if r, ok := m.selected(); ok {
-			m.openTicket(r.TicketID)
+			if err := m.openTicket(r.TicketID, false); err != nil {
+				m.openDialog(ticketError(err.Error()))
+			}
 		}
 	case "chat":
 		if r, ok := m.selected(); ok {
@@ -314,20 +322,22 @@ func (m *Model) key(k string) tea.Cmd {
 	return nil
 }
 
-func (m *Model) openTicket(id string) {
+func (m *Model) openTicket(id string, comment bool) error {
 	bin, err := exec.LookPath("asanamate")
 	switch {
 	case err != nil:
-		m.openDialog(ticketError("Install asanamate and make sure it is on PATH."))
+		return errors.New("Install asanamate and make sure it is on PATH.")
 	case id == "" || strings.Trim(id, "0123456789") != "":
-		m.openDialog(ticketError("Asanamate needs a numeric Asana ticket ID."))
+		return errors.New("Asanamate needs a numeric Asana ticket ID.")
 	case m.shown == "":
-		m.openDialog(ticketError("Open a work pane with Enter first."))
+		return errors.New("Open a work pane with Enter first.")
 	default:
-		_, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: []string{bin, "read", id}})
-		if err != nil {
-			m.openDialog(ticketError(err.Error()))
+		argv := []string{bin, "read"}
+		if comment {
+			argv = append(argv, "--comment")
 		}
+		_, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
+		return err
 	}
 }
 
