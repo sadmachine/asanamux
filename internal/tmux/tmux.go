@@ -168,6 +168,43 @@ func (c Client) MarkSummary(ctx context.Context, pane string) error {
 	return err
 }
 
+// Option is one tmux option to set: Flags such as -p, -w, or -s, the target
+// it applies to, its name, and its value.
+type Option struct{ Flags, Target, Name, Value string }
+
+// SetOptions sets every option in one tmux call.
+func (c Client) SetOptions(ctx context.Context, opts ...Option) error {
+	var args []string
+	for i, o := range opts {
+		if i > 0 {
+			args = append(args, ";")
+		}
+		args = append(args, "set-option")
+		if o.Flags != "" {
+			args = append(args, o.Flags)
+		}
+		if o.Target != "" {
+			args = append(args, "-t", o.Target)
+		}
+		args = append(args, o.Name, o.Value)
+	}
+	if len(args) == 0 {
+		return nil
+	}
+	_, err := c.tmux(ctx, nil, args...)
+	return err
+}
+
+// BindFocus binds key in tmux's root table to select the leftmost pane, the
+// sidebar, while the asanamux session is current; elsewhere the key passes
+// through to the pane.
+func (c Client) BindFocus(ctx context.Context, key string) error {
+	_, err := c.tmux(ctx, nil, "bind-key", "-n", key, "if-shell", "-F", "#{==:#{session_name},"+Main+"}",
+		// Quoted, since tmux reads a bare {left} as a command block.
+		"select-pane -t '{left}'", "send-keys "+key)
+	return err
+}
+
 // Swap puts pane where shown is; shown takes pane's old place.
 func (c Client) Swap(ctx context.Context, shown, pane string) error {
 	_, err := c.tmux(ctx, nil, "swap-pane", "-d", "-s", pane, "-t", shown)

@@ -22,7 +22,7 @@ func TestLoadMissingUsesDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Cleanup.Interval.Duration != time.Hour || c.Cleanup.MergedInto != "origin/HEAD" || c.Sidebar.Width != 36 {
+	if c.Cleanup.Interval.Duration != time.Hour || c.Cleanup.MergedInto != "origin/HEAD" || c.Sidebar.Width != 36 || c.Sidebar.FocusKey != "M-s" {
 		t.Fatalf("defaults: %+v %+v", c.Cleanup, c.Sidebar)
 	}
 	if len(c.Profiles) != 1 || c.Profiles[0].Name != "default" || len(c.Profiles[0].Steps) != 2 {
@@ -180,5 +180,16 @@ func TestLoadRejectsUnknownSymbols(t *testing.T) {
 	c, err := Load(writeConfig(t, `symbols = "nerd"`))
 	if err != nil || c.Symbols != SymbolsNerd {
 		t.Fatalf("%v %q", err, c.Symbols)
+	}
+}
+
+func TestFocusKeyCanBeTurnedOff(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte("[sidebar]\nfocus_key = \"\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Load(path)
+	if err != nil || c.Sidebar.FocusKey != "" {
+		t.Fatalf("focus key %q, err %v", c.Sidebar.FocusKey, err)
 	}
 }

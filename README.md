@@ -55,6 +55,13 @@ the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
 the work pane, so nothing restarts when you switch tickets.
 
+asanamux styles its own session: each pane's top border names what it
+shows, such as `3141 Fix nav overflow › fix › claude working`, and the
+status line shows the mode, where the cursor is, how many tickets need
+you, and the keys for the selected row. Press `M-s` (`sidebar.focus_key`)
+in any asanamux pane to return to the sidebar; in other sessions the key
+passes through.
+
 After `go install` or a config edit, press `R` to reload. The sidebar
 checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
@@ -92,7 +99,7 @@ to read marked.
 
 Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
-`cleanup`, `archive`, `reload`, `help`, `quit`. The footer and the `?` list show
+`cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
@@ -148,6 +155,7 @@ element, and a leading `~/` becomes your home directory.
 | `cleanup.interval`, `cleanup.merged_into` | how often to look for merged worktrees, and the ref they must be merged into |
 | `symbols` | `nerd` (needs a [Nerd Font](https://www.nerdfonts.com)), `unicode`, or `ascii` glyphs, as in asanamate; default `unicode` on a UTF-8 locale, else `ascii` |
 | `sidebar.width` | sidebar columns (default 36) |
+| `sidebar.focus_key` | tmux key that returns to the sidebar from any asanamux pane (default `M-s`; `""` binds none) |
 | `keys.<action>` | keys for an action |
 | `[[profiles]]` | `name`, `match`, `base`, `repos`, `env`, `prompt`, `labels`, `options`, `steps` |
 

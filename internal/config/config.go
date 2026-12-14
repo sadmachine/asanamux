@@ -46,6 +46,9 @@ type Config struct {
 	} `toml:"cleanup"`
 	Sidebar struct {
 		Width int `toml:"width"`
+		// FocusKey is the tmux key that moves focus back to the sidebar from
+		// any pane of the asanamux session; empty binds none.
+		FocusKey string `toml:"focus_key"`
 	} `toml:"sidebar"`
 	Keys     map[string][]string `toml:"keys"`
 	Profiles []Profile           `toml:"profiles"`
@@ -165,6 +168,7 @@ func Default() Config {
 	c.Cleanup.Interval = Duration{time.Hour}
 	c.Cleanup.MergedInto = "origin/HEAD"
 	c.Sidebar.Width = 36
+	c.Sidebar.FocusKey = "M-s"
 	c.Profiles = []Profile{defaultProfile()}
 	c.Keys = map[string][]string{}
 	for k, v := range DefaultKeys {

@@ -2,11 +2,9 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
 // action is a sidebar action: short names it in the footer, help in the key
@@ -33,21 +31,6 @@ var actions = []action{
 	{"quit", "detach", "detach from asanamux"},
 }
 
-// Footer actions for commit rows and for every other row, most useful
-// first; the help key always follows.
-var (
-	commitFooter = []string{"reviewed", "note", "next_commit", "prev_commit"}
-	rowFooter    = []string{"show", "chat", "ticket", "next", "mark", "review"}
-)
-
-// footerNames lists the footer's actions for the selected row.
-func (m *Model) footerNames() []string {
-	if r, ok := m.selected(); ok && r.Kind == CommitRow {
-		return commitFooter
-	}
-	return rowFooter
-}
-
 // firstKey is the first key bound to an action, or "".
 func (m *Model) firstKey(name string) string {
 	if keys := m.deps.Cfg.Keys[name]; len(keys) > 0 {
@@ -58,35 +41,6 @@ func (m *Model) firstKey(name string) string {
 
 // keys names the keys bound to an action, such as "A/z".
 func (m *Model) keys(name string) string { return strings.Join(m.deps.Cfg.Keys[name], "/") }
-
-// hint is an action's first key and short name, or "" when it has no key.
-func (m *Model) hint(name string) string {
-	for _, a := range actions {
-		if a.name == name && len(m.deps.Cfg.Keys[name]) > 0 {
-			return m.deps.Cfg.Keys[name][0] + " " + a.short
-		}
-	}
-	return ""
-}
-
-// footer lists as many of the actions as fit the width, then the help key.
-func (m *Model) footer(names []string) string {
-	var out, help []string
-	if h := m.hint("help"); h != "" {
-		help = []string{h}
-	}
-	for _, n := range names {
-		h := m.hint(n)
-		if h == "" {
-			continue
-		}
-		if lipgloss.Width(" "+strings.Join(slices.Concat(out, []string{h}, help), "  ")) > m.width {
-			break
-		}
-		out = append(out, h)
-	}
-	return " " + strings.Join(append(out, help...), "  ")
-}
 
 // helpDialog lists the sidebar's keys; any key closes it.
 type helpDialog struct{ lines [][2]string }

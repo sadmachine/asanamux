@@ -9,15 +9,13 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 )
 
-// The footer names the keys the config binds, not the defaults.
-func TestFooterUsesConfiguredKeys(t *testing.T) {
+// The status line names the keys the config binds, not the defaults.
+func TestStatusLineUsesConfiguredKeys(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
-	m.width = 60
 	m.deps.Cfg.Keys["chat"] = []string{"C"}
-	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "C chat") || !strings.Contains(view, "? keys") {
-		t.Fatalf("view:\n%s", view)
+	if right := m.statusRight(); !strings.Contains(right, "]C#[default] #[dim]new chat") || !strings.Contains(right, "keys") {
+		t.Fatalf("status right %q", right)
 	}
 }
 
@@ -43,25 +41,52 @@ func TestHelpListsEveryAction(t *testing.T) {
 	}
 }
 
-// A narrow sidebar drops hints from the end, never the help key.
-func TestFooterFitsWidth(t *testing.T) {
-	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
-	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
-	m.width = 36
-	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-	foot := lines[len(lines)-1]
-	if !strings.HasPrefix(foot, " enter show  c chat") || !strings.HasSuffix(foot, "? keys") || len(foot) > m.width {
-		t.Fatalf("footer %q", foot)
+// A commit row switches the status line to review keys.
+func TestStatusLineFollowsRow(t *testing.T) {
+	m, _, _ := reviewModel(t)
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	if left, right := m.statusLeft(), m.statusRight(); !strings.Contains(left, "REVIEW") || !strings.Contains(right, "reviewed") {
+		t.Fatalf("status %q / %q", left, right)
 	}
 }
 
-// With help unbound, the footer ends at its last hint.
-func TestFooterWithoutHelpKey(t *testing.T) {
+// With help unbound, the status line leaves it out.
+func TestStatusLineWithoutHelpKey(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"})
 	m.deps.Cfg.Keys["help"] = nil
-	m.width = 80
-	if foot := m.footer(rowFooter); strings.HasSuffix(foot, " ") || strings.Contains(foot, "keys") {
-		t.Fatalf("footer %q", foot)
+	if right := m.statusRight(); strings.Contains(right, "keys") {
+		t.Fatalf("status right %q", right)
+	}
+}
+
+// Ticket text reaches tmux escaped, so a title cannot run a command or a
+// time format.
+func TestStatusLineEscapesTicketText(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "#(touch /tmp/x) 100%", Profile: "default"})
+	selectRow(t, m, TicketRow, "42")
+	if left := m.statusLeft(); !strings.Contains(left, "##(touch /tmp/x) 100%%") {
+		t.Fatalf("status left %q", left)
+	}
+}
+
+// The sidebar sets up the session's look once, then sets only what changed.
+func TestChromeSetsOnlyChanges(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default"}, state.Ticket{ID: "43", Title: "u", Profile: "default"})
+	press(m, "j")
+	press(m, "j")
+	sets := ft.called("tmux set-option")
+	if len(sets) < 2 || !strings.Contains(sets[0], "pane-border-status top") || !strings.Contains(sets[0], "status-left") {
+		t.Fatalf("sets: %q", sets)
+	}
+	if len(ft.called("tmux bind-key -n M-s")) != 1 {
+		t.Fatalf("focus key bound %d times", len(ft.called("tmux bind-key")))
+	}
+	before := len(ft.called("tmux set-option"))
+	m.Update(spinMsg{})
+	if after := len(ft.called("tmux set-option")); after != before {
+		t.Fatalf("an animation frame set tmux options: %q", ft.called("tmux set-option")[before:])
 	}
 }

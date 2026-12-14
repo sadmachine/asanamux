@@ -83,6 +83,8 @@ type Model struct {
 	spinning bool
 	// selBg is the selected row's background, for a dark or light terminal.
 	selBg string
+	// chrome is the tmux status line and pane titles last set.
+	chrome chrome
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -213,8 +215,15 @@ func (m *Model) move(delta int) {
 	}
 }
 
-// Update handles keys, refresh results, and the refresh timer.
+// Update handles keys, refresh results, and the refresh timer, then brings
+// the tmux status line and pane titles up to date.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := m.update(msg)
+	m.syncChrome()
+	return model, cmd
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -432,7 +441,11 @@ func (m *Model) openTicket(id string, comment bool) error {
 		if comment {
 			argv = append(argv, "--comment")
 		}
-		_, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
+		pane, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
+		if err == nil {
+			title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
+			_ = m.deps.Tmux.SetOptions(bgctx(), tmux.Option{Flags: "-p", Target: pane, Name: titleOption, Value: title})
+		}
 		return err
 	}
 }

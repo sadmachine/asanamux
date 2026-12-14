@@ -14,8 +14,9 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
 )
 
-// hunkPane is a ticket's Hunk window and the repo it is open on.
-type hunkPane struct{ pane, repo string }
+// hunkPane is a ticket's Hunk window, the repo it is open on, and the
+// commit it shows.
+type hunkPane struct{ pane, repo, sha string }
 
 func (m *Model) reviewKey(action string) tea.Cmd {
 	r, ok := m.selected()
@@ -75,7 +76,7 @@ func (m *Model) openCommit(ticketID, sha string) {
 		pane = p
 		m.panes[p] = paneAlive
 	}
-	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path}
+	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path, sha: sha}
 	m.display(pane)
 	// Close the Hunk window for the other repo only once it is off screen.
 	if hp.pane != "" && hp.pane != pane && hp.pane != m.shown {

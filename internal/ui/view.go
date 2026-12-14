@@ -37,15 +37,16 @@ func (m *Model) View() tea.View {
 }
 
 func (m *Model) sidebarView() string {
+	// The keys for the selected row are in the tmux status line; the
+	// sidebar's last line is kept for what the last action said.
 	var foot []string
 	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
 		foot = append(foot, warn.Render(" "+truncate(msg, m.width-1)))
 	}
-	foot = append(foot, muted.Render(truncate(m.footer(m.footerNames()), m.width)))
 	room := max(1, m.height-len(foot))
 	lines := m.lines()
 	if len(lines) == 0 {
-		return m.emptyView(room) + "\n" + strings.Join(foot, "\n")
+		return strings.Join(append([]string{m.emptyView(room)}, foot...), "\n")
 	}
 	start := m.scroll(lines, room)
 	shown := make([]string, room)
@@ -54,7 +55,7 @@ func (m *Model) sidebarView() string {
 			shown[i] = lines[j].text
 		}
 	}
-	return strings.Join(shown, "\n") + "\n" + strings.Join(foot, "\n")
+	return strings.Join(append(shown, foot...), "\n")
 }
 
 // lines draws every row; the selected row's lines get the selection bar and
