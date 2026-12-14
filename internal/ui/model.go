@@ -534,11 +534,18 @@ func (m *Model) renderRow(r Row) string {
 		case len(v.Labels) > 0:
 			badge = strings.Join(v.Labels, " + ")
 		}
-		// The title leads and the ID sits at the right edge. The badge says
-		// why the ticket is here, so it keeps its room and the title takes
-		// what is left, down to a few cells.
+		// The title leads and the ID sits at the right edge, whole when the
+		// row has room for it. The badge says why the ticket is here, so it
+		// keeps its room and the title takes what is left, down to a few cells.
 		prefix := " " + arrow + " "
-		id := " " + shortID(t.ID)
+		id := " " + t.ID
+		need := lipgloss.Width(prefix + t.Title + id)
+		if badge != "" {
+			need += 1 + lipgloss.Width(badge)
+		}
+		if need > m.width {
+			id = " " + shortID(t.ID)
+		}
 		room := m.width - lipgloss.Width(prefix+id)
 		if badge = truncate(badge, room-min(6, lipgloss.Width(t.Title))-1); badge != "" {
 			badge = " " + badge
@@ -610,7 +617,7 @@ func (m *Model) renderStep(s workflow.StepView) string {
 }
 
 // shortID keeps the ends of a long ticket ID, such as a 16-digit Asana GID,
-// which is enough to tell tickets apart in the sidebar.
+// which is enough to tell tickets apart in a narrow sidebar.
 func shortID(id string) string {
 	r := []rune(id)
 	if len(r) <= 7 {
