@@ -117,6 +117,9 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// paste adds pasted text to the extra context, whichever field has focus.
+func (d *chatDialog) paste(text string) { d.extra.paste(text) }
+
 func (d *chatDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(accent.Render("New chat · "+truncate(d.title, width-12)) + "\n\n")

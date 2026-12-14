@@ -71,4 +71,13 @@ func (f *textField) key(msg tea.KeyPressMsg) bool {
 	return false
 }
 
+// paste adds pasted text, its line breaks and tabs turned into spaces.
+func (f *textField) paste(s string) {
+	s = strings.Join(strings.Fields(strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "\t", " ").Replace(s)), " ")
+	f.value = append(f.value, []rune(s)...)
+}
+
 func (f *textField) String() string { return string(f.value) }
+
+// paster is a dialog that takes pasted text.
+type paster interface{ paste(text string) }

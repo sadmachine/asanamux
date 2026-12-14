@@ -254,6 +254,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.archived(msg)
 	case chatStartedMsg:
 		return m, m.chatStarted(msg)
+	case tea.PasteMsg:
+		if p, ok := m.dialog.(paster); ok {
+			p.paste(msg.Content)
+		}
 	case tea.KeyPressMsg:
 		if m.dialog != nil {
 			return m, m.dialog.handle(m, msg)

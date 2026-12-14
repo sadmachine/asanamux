@@ -268,6 +268,8 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (d *noteDialog) paste(text string) { d.text.paste(text) }
+
 func (d *noteDialog) render(width int, sym symbolSet) string {
 	return accent.Render("Review note") + "\n\n" + truncate(d.text.String(), width-2) + muted.Render("▏") +
 		"\n\n" + muted.Render("enter paste into the fix chat  esc cancel")

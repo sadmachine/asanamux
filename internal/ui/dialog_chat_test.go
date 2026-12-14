@@ -101,3 +101,12 @@ func TestEnterResumesStoppedChat(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestChatDialogTakesPaste(t *testing.T) {
+	m, _ := chatModel(t)
+	press(m, "c")
+	m.Update(tea.PasteMsg{Content: "see the\nstack trace"})
+	if got := m.dialog.(*chatDialog).request().Extra; got != "see the stack trace" {
+		t.Fatalf("extra %q", got)
+	}
+}
