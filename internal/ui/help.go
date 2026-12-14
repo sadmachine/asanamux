@@ -16,6 +16,7 @@ type action struct{ name, short, help string }
 // actions lists every configurable action in help order.
 var actions = []action{
 	{"show", "show", "show the row and focus it; run a ready step"},
+	{"ticket", "ticket", "open the ticket in asanamate beside the work pane"},
 	{"chat", "chat", "start a fix or explore chat"},
 	{"next", "next", "run the ticket's next ready step"},
 	{"mark", "mark", "mark a step done, skipped, or computed"},
@@ -35,7 +36,7 @@ var actions = []action{
 // first; the help key always follows.
 var (
 	commitFooter = []string{"reviewed", "note", "next_commit", "prev_commit"}
-	rowFooter    = []string{"show", "chat", "next", "mark", "review"}
+	rowFooter    = []string{"show", "chat", "ticket", "next", "mark", "review"}
 )
 
 // keys names the keys bound to an action, such as "A/z".

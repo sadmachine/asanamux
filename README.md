@@ -7,7 +7,7 @@ commit-by-commit review in [Hunk](https://github.com/modem-dev/hunk) to
 merge requests and cleanup.
 
 It lives in the asanamate repository but is its own Go module. It talks
-to asanamate, ccmux, GitLab, and everything else only through the
+to ticket trackers, agents, and GitLab through the
 commands in its config, so any ticket tracker or agent tool that speaks
 those contracts works.
 
@@ -15,6 +15,7 @@ those contracts works.
 
 - tmux 3.2 or later
 - git
+- asanamate on `PATH`, for the optional `T` shortcut
 - Hunk 0.25 or later, for review
 - the agent CLIs you configure (Claude Code, Codex, ...)
 
@@ -64,6 +65,7 @@ under the step named after its kind, and other chats follow under `chats`.
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
 | `n` | run the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |
@@ -77,7 +79,7 @@ under the step named after its kind, and other chats follow under `chats`.
 | `?` | list every key |
 | `q` | detach |
 
-Change keys in `[keys]`, by action name: `show`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `help`, `quit`. The footer and the `?` list show
 the keys you set. Each key serves one action, and the arrows, `h`, `j`,

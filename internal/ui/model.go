@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -277,6 +278,10 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			return m.show(r)
 		}
+	case "ticket":
+		if r, ok := m.selected(); ok {
+			m.openTicket(r.TicketID)
+		}
 	case "chat":
 		if r, ok := m.selected(); ok {
 			m.openChatDialog(r.TicketID)
@@ -307,6 +312,23 @@ func (m *Model) key(k string) tea.Cmd {
 		m.fail(m.deps.Tmux.Detach(context.Background()))
 	}
 	return nil
+}
+
+func (m *Model) openTicket(id string) {
+	bin, err := exec.LookPath("asanamate")
+	switch {
+	case err != nil:
+		m.openDialog(ticketError("Install asanamate and make sure it is on PATH."))
+	case id == "" || strings.Trim(id, "0123456789") != "":
+		m.openDialog(ticketError("Asanamate needs a numeric Asana ticket ID."))
+	case m.shown == "":
+		m.openDialog(ticketError("Open a work pane with Enter first."))
+	default:
+		_, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: []string{bin, "read", id}})
+		if err != nil {
+			m.openDialog(ticketError(err.Error()))
+		}
+	}
 }
 
 func (m *Model) selected() (Row, bool) {
