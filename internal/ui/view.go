@@ -1,0 +1,483 @@
+package ui
+
+import (
+	"cmp"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+)
+
+// line is one drawn sidebar line and the row it belongs to (-1 for none).
+type line struct {
+	text string
+	row  int
+}
+
+// View renders the sidebar, with the open dialog floating over it.
+func (m *Model) View() tea.View {
+	body := m.sidebarView()
+	if m.dialog != nil {
+		body = m.dialogView(body)
+	}
+	v := tea.NewView(body)
+	v.AltScreen = true
+	return v
+}
+
+func (m *Model) sidebarView() string {
+	var foot []string
+	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
+		foot = append(foot, warn.Render(" "+truncate(msg, m.width-1)))
+	}
+	foot = append(foot, muted.Render(truncate(m.footer(m.footerNames()), m.width)))
+	room := max(1, m.height-len(foot))
+	lines := m.lines()
+	if len(lines) == 0 {
+		return m.emptyView(room) + "\n" + strings.Join(foot, "\n")
+	}
+	start := m.scroll(lines, room)
+	shown := make([]string, room)
+	for i := range shown {
+		if j := start + i; j < len(lines) {
+			shown[i] = lines[j].text
+		}
+	}
+	return strings.Join(shown, "\n") + "\n" + strings.Join(foot, "\n")
+}
+
+// lines draws every row; the selected row's lines get the selection bar and
+// background.
+func (m *Model) lines() []line {
+	var out []line
+	for i, r := range m.rows {
+		sel := i == m.cursor && selectable(r)
+		for _, text := range m.renderRow(r, sel) {
+			text = truncate(text, m.width)
+			if sel {
+				text = onBackground(text, m.selBg, m.width)
+			}
+			out = append(out, line{text, i})
+		}
+	}
+	return out
+}
+
+// scroll returns the first line to draw. The view moves only when the
+// selected row leaves it, keeps a group header above the row in sight, and
+// leaves no blank lines below the list.
+func (m *Model) scroll(lines []line, room int) int {
+	first, last := -1, -1
+	for i, l := range lines {
+		if l.row == m.cursor {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 {
+		return 0
+	}
+	if r := lines[first].row; first > 0 && r > 0 && m.rows[r-1].Kind == GroupHeader {
+		first--
+	}
+	m.offset = min(m.offset, first)
+	m.offset = max(m.offset, last-room+1, 0)
+	m.offset = max(0, min(m.offset, len(lines)-room))
+	return m.offset
+}
+
+// emptyView fills room lines with how to hand a ticket over.
+func (m *Model) emptyView(room int) string {
+	w := max(10, m.width-4)
+	msg := []string{
+		bold.Render("No tickets yet"),
+		"",
+		muted.Width(w).Align(lipgloss.Center).Render("Hand one over from asanamate with the asanamux action, or run"),
+		working.Render(truncate("asanamux add --id …", w)),
+	}
+	body := lipgloss.NewStyle().Width(m.width).Align(lipgloss.Center).Render(strings.Join(msg, "\n"))
+	top := max(0, (room-lipgloss.Height(body))/3)
+	return lipgloss.NewStyle().Height(room).MaxHeight(room).Render(strings.Repeat("\n", top) + body)
+}
+
+// renderRow draws row r as one or more lines.
+func (m *Model) renderRow(r Row, sel bool) []string {
+	mark := " "
+	if sel {
+		mark = accent.Render(m.sym.marker)
+	}
+	switch r.Kind {
+	case GroupHeader:
+		style := map[string]func(...string) string{"Needs you": warn.Render, "Working": working.Render, "Done": okStyle.Render}[r.Text]
+		head := " " + border.Render(strings.Repeat(m.sym.rule, 2)) + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
+		return []string{head + border.Render(strings.Repeat(m.sym.rule, max(0, m.width-lipgloss.Width(head))))}
+	case TicketRow:
+		return m.renderTicket(r.TicketID, mark, sel)
+	case ChatsHeader:
+		return []string{" " + m.treeStep(r) + " " + muted.Render("· chats")}
+	case StepRow:
+		left, right := m.renderStep(r)
+		return []string{m.spread(mark+m.treeStep(r)+" "+left, right)}
+	case ChatRow:
+		left, right := m.renderChat(r)
+		return []string{m.spread(mark+m.treeNested(r)+" "+left, right)}
+	case CommitRow:
+		left, right := m.renderCommit(r)
+		return []string{m.spread(mark+m.treeNested(r)+" "+left, right)}
+	}
+	return nil
+}
+
+// treeStep is a step's tree line: a branch, or the last branch.
+func (m *Model) treeStep(r Row) string {
+	if r.Last {
+		return border.Render(m.sym.last)
+	}
+	return border.Render(m.sym.branch)
+}
+
+// treeNested is the tree line of an entry under a step: the step's line
+// carried down past it, then the entry's own branch.
+func (m *Model) treeNested(r Row) string {
+	pipe := m.sym.pipe
+	if r.UnderLast {
+		pipe = " "
+	}
+	return border.Render(pipe+" ") + m.treeStep(r)
+}
+
+// spread lays left at the start and right at the end of a sidebar line,
+// cutting left to make room. A right part that cannot fit is dropped.
+func (m *Model) spread(left, right string) string {
+	if right == "" {
+		return left
+	}
+	room := m.width - lipgloss.Width(right) - 1
+	if room < 8 {
+		return left
+	}
+	left = truncate(left, room)
+	return left + strings.Repeat(" ", max(1, m.width-lipgloss.Width(left)-lipgloss.Width(right))) + right
+}
+
+// attention is why a ticket is where it is: the glyph that leads its row,
+// the line under its title, and the action that answers it.
+type attention struct {
+	glyph  string
+	text   string
+	action string // a key action name, or ""
+	chat   string // the chat enter opens instead of the summary, if any
+}
+
+// attention reads a ticket's state into the reason its row shows.
+func (m *Model) attention(t *state.Ticket) attention {
+	v := m.views[t.ID]
+	for _, s := range v.Steps {
+		if s.Status == workflow.Failed {
+			return attention{glyph: errStyle.Render(m.sym.failed), text: errStyle.Render(s.Key + " failed"), action: "next"}
+		}
+	}
+	idle := -1
+	for i, c := range t.Chats {
+		if !m.alive(c.Pane) {
+			continue
+		}
+		switch m.agents[c.ID].State {
+		case agentsrc.Waiting:
+			return attention{glyph: warn.Render(m.sym.states["waiting"]), text: warn.Render(chatName(c)+" waiting") + muted.Render(" · "+c.Kind), action: "show", chat: c.ID}
+		case agentsrc.Idle, agentsrc.Completed:
+			idle = i
+		}
+	}
+	if v.Unreviewed > 0 && slices.ContainsFunc(v.Steps, func(s workflow.StepView) bool {
+		return s.Type == config.StepReview && s.Status == workflow.Available && t.Steps[s.Key].Status == state.StatusDone
+	}) {
+		return attention{glyph: warn.Render(m.sym.next), text: warn.Render(workflow.Count(v.Unreviewed, "new commit") + " to review"), action: "review"}
+	}
+	if t.Draft {
+		return attention{glyph: viewing.Render(m.sym.draft), text: viewing.Render("comment draft ready"), action: "ticket"}
+	}
+	if idle >= 0 && v.Group == workflow.NeedsYou {
+		c := t.Chats[idle]
+		state := m.agents[c.ID].State
+		return attention{glyph: warn.Render(m.sym.states[state]), text: warn.Render(chatName(c)+" "+state) + muted.Render(" · "+c.Kind), action: "show", chat: c.ID}
+	}
+	switch v.Group {
+	case workflow.Working:
+		return attention{glyph: working.Render(m.sym.spinner(m.spin)), text: m.workingText(t, v)}
+	case workflow.DoneGroup:
+		return attention{glyph: okStyle.Render(m.sym.done)}
+	}
+	for _, r := range v.Reasons {
+		if strings.Contains(r, "unpushed") {
+			return attention{glyph: warn.Render(m.sym.states["waiting"]), text: warn.Render(r)}
+		}
+	}
+	for _, s := range v.Steps {
+		if s.Key != v.Stage {
+			continue
+		}
+		switch {
+		case s.Type == config.StepChat:
+			return attention{glyph: accent.Render(m.sym.ready), text: accent.Render(s.Key) + muted.Render(" · start a chat, or mark it done"), action: "chat"}
+		case s.Type == config.StepReview:
+			return attention{glyph: accent.Render(m.sym.ready), text: accent.Render("review") + muted.Render(" · "+workflow.Count(v.Unreviewed, "commit")+" to read"), action: "review"}
+		case s.Status == workflow.Available:
+			return attention{glyph: accent.Render(m.sym.ready), text: accent.Render(s.Key) + muted.Render(" · ready to run"), action: "next"}
+		}
+		return attention{glyph: muted.Render(m.sym.pending), text: muted.Render(s.Key + " · waiting on earlier steps")}
+	}
+	return attention{glyph: warn.Render(m.sym.states["waiting"])}
+}
+
+// workingText says what runs on a working ticket: a running step and its
+// time, else the working agent.
+func (m *Model) workingText(t *state.Ticket, v workflow.View) string {
+	for _, s := range v.Steps {
+		if s.Status == workflow.Running {
+			text := working.Render(s.Key + " running")
+			if at := t.Steps[s.Key].Started; !at.IsZero() {
+				text += muted.Render(" · " + age(m.deps.Now().Sub(at)))
+			}
+			return text
+		}
+	}
+	for _, c := range t.Chats {
+		if m.alive(c.Pane) && m.agents[c.ID].State == agentsrc.Working {
+			return working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
+		}
+	}
+	return muted.Render(v.Stage)
+}
+
+// renderTicket draws a ticket's title line and, unless it is done, the
+// line saying why it is here with the key that answers it.
+func (m *Model) renderTicket(id, mark string, sel bool) []string {
+	t := m.ticket(id)
+	v := m.views[id]
+	a := m.attention(t)
+	title := t.Title
+	switch {
+	case v.Group == workflow.DoneGroup:
+		title = muted.Render(title)
+	case sel:
+		title = bold.Render(title)
+	}
+	head := m.spread(mark+a.glyph+" "+title, muted.Render(shortID(t.ID)))
+	if v.Group == workflow.DoneGroup {
+		return []string{head}
+	}
+	text := m.pipeline(v)
+	if a.text != "" {
+		text += " " + a.text
+	}
+	if len(v.Labels) > 0 {
+		text += muted.Render(" · " + strings.Join(v.Labels, " + "))
+	}
+	key := ""
+	if k := m.firstKey(a.action); k != "" {
+		key = chip.Render(" " + m.sym.key(k) + " ")
+	}
+	return []string{head, m.spread("   "+text, key)}
+}
+
+// pipeline draws one cell per visible step: done, the current stage,
+// failed, or still to come.
+func (m *Model) pipeline(v workflow.View) string {
+	var b strings.Builder
+	for _, s := range v.Steps {
+		if s.Hidden {
+			continue
+		}
+		switch {
+		case s.Status == workflow.Failed:
+			b.WriteString(errStyle.Render(m.sym.full))
+		case s.Status == workflow.Done || s.Status == workflow.Skipped:
+			b.WriteString(okStyle.Render(m.sym.full))
+		case s.Key == v.Stage:
+			b.WriteString(accent.Render(m.sym.full))
+		default:
+			b.WriteString(border.Render(m.sym.empty))
+		}
+	}
+	return b.String()
+}
+
+// renderStep is a step's marker and name, with its progress, time, or type
+// at the right.
+func (m *Model) renderStep(r Row) (string, string) {
+	var s workflow.StepView
+	for _, sv := range m.views[r.TicketID].Steps {
+		if sv.Key == r.StepKey {
+			s = sv
+		}
+	}
+	t := m.ticket(r.TicketID)
+	glyph, name, right := muted.Render(m.sym.pending), muted.Render(s.Key), ""
+	switch s.Status {
+	case workflow.Done:
+		glyph, name = okStyle.Render(m.sym.done), s.Key
+	case workflow.Available:
+		glyph, name = accent.Render(m.sym.ready), accent.Render(s.Key)
+	case workflow.Running:
+		glyph, name = working.Render(m.sym.spinner(m.spin)), working.Render(s.Key)
+		if at := t.Steps[s.Key].Started; !at.IsZero() {
+			right = working.Render(age(m.deps.Now().Sub(at)))
+		}
+	case workflow.Failed:
+		glyph, name = errStyle.Render(m.sym.failed), errStyle.Render(s.Key)
+	case workflow.Skipped:
+		glyph, name = muted.Render(m.sym.skipped), struck.Render(s.Key)
+	}
+	switch {
+	case s.Type == config.StepReview && s.Status != workflow.Pending:
+		q := review.Queue(m.repos[r.TicketID], t.Reviewed)
+		done := 0
+		for _, it := range q {
+			if it.Reviewed {
+				done++
+			}
+		}
+		right = m.bar(done, len(q)) + muted.Render(fmt.Sprintf(" %d/%d", done, len(q)))
+	case s.Detail != "":
+		right = muted.Render(s.Detail)
+	case right == "" && s.Type != config.StepChat && s.Status != workflow.Done:
+		right = muted.Render(s.Type)
+	}
+	return glyph + " " + name, right
+}
+
+// bar draws n of total as filled cells, at most 5.
+func (m *Model) bar(n, total int) string {
+	cells := min(total, 5)
+	if cells == 0 {
+		return ""
+	}
+	full := n * cells / total
+	return okStyle.Render(strings.Repeat(m.sym.full, full)) + border.Render(strings.Repeat(m.sym.empty, cells-full))
+}
+
+// renderChat is a chat's marker, name, and state, with its age at the right.
+func (m *Model) renderChat(r Row) (string, string) {
+	c := m.chat(m.ticket(r.TicketID), r.ChatID)
+	marker, text, style := m.chatStatus(*c)
+	name := chatName(*c)
+	if !r.Nested {
+		name = c.Kind + " · " + name
+	}
+	right := ""
+	if !c.Created.IsZero() {
+		right = muted.Render(age(m.deps.Now().Sub(c.Created)))
+	}
+	return style(marker) + " " + name + " " + style(text), right
+}
+
+func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
+	if !m.alive(c.Pane) {
+		if m.resumable(c) {
+			return m.sym.states["stopped"], "stopped · resumable", warn.Render
+		}
+		return m.sym.states["stopped"], "ended", muted.Render
+	}
+	switch s := m.agents[c.ID].State; s {
+	case agentsrc.Working:
+		return m.sym.spinner(m.spin), s, working.Render
+	case agentsrc.Waiting, agentsrc.Idle, agentsrc.Completed:
+		return m.sym.states[s], s, warn.Render
+	}
+	return m.sym.states["unknown"], "running", muted.Render
+}
+
+// renderCommit is a commit's review mark and subject, with the change it
+// belongs to at the right. The next commit to review stands out.
+func (m *Model) renderCommit(r Row) (string, string) {
+	repo, _ := m.commit(r.TicketID, r.SHA)
+	subject := ""
+	for _, c := range repo.Commits {
+		if c.SHA == r.SHA {
+			subject = c.Subject
+		}
+	}
+	t := m.ticket(r.TicketID)
+	right := muted.Render(m.repoLabel(t, repo.Rel))
+	switch {
+	case slices.Contains(t.Reviewed, r.SHA):
+		return okStyle.Render(m.sym.done) + " " + struck.Render(subject), right
+	case r.SHA == m.nextCommit(t):
+		return warn.Render(m.sym.next) + " " + subject, right
+	}
+	return muted.Render(m.sym.open) + " " + subject, right
+}
+
+// nextCommit is the first commit of a ticket's review not yet reviewed.
+func (m *Model) nextCommit(t *state.Ticket) string {
+	for _, it := range review.Queue(m.repos[t.ID], t.Reviewed) {
+		if !it.Reviewed {
+			return it.Commit.SHA
+		}
+	}
+	return ""
+}
+
+// repoLabel names a touched repo by its profile label, else its path; the
+// worktree itself is named for the ticket's repo.
+func (m *Model) repoLabel(t *state.Ticket, rel string) string {
+	for _, l := range m.deps.profile(*t).Labels {
+		if ok, _ := filepath.Match(l.Path, rel); ok {
+			return l.Label
+		}
+	}
+	if rel == "." || rel == "" {
+		return filepath.Base(t.Repo)
+	}
+	return filepath.Base(rel)
+}
+
+// chatName is the agent a chat runs, or its kind when it has none.
+func chatName(c state.Chat) string { return cmp.Or(c.Provider, c.Kind) }
+
+// age is a duration as minutes, hours, or days.
+func age(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
+}
+
+// shortID keeps the last four characters of a long ticket ID, such as a
+// 16-digit Asana GID, whose leading digits every ticket shares.
+func shortID(id string) string {
+	r := []rune(id)
+	if len(r) <= 5 {
+		return id
+	}
+	return "·" + string(r[len(r)-4:])
+}
+
+// truncate cuts s to n cells, ending it with … when cut.
+func truncate(s string, n int) string {
+	return ansi.Truncate(s, max(0, n), "…")
+}
+
+func pad(s string, n int) string {
+	if l := lipgloss.Width(s); l < n {
+		return s + strings.Repeat(" ", n-l)
+	}
+	return s
+}

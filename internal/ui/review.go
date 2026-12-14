@@ -2,7 +2,6 @@ package ui
 
 import (
 	"context"
-	"fmt"
 	"path/filepath"
 	"slices"
 
@@ -228,23 +227,6 @@ func (m *Model) sendNote(ticketID, note string) {
 	if !m.fail(m.deps.Tmux.Paste(ctx, c.Pane, review.NoteText(rel, loc, note), false)) {
 		m.status = "note pasted into the fix chat; send it there"
 	}
-}
-
-func (m *Model) renderCommit(r Row) string {
-	repo, _ := m.commit(r.TicketID, r.SHA)
-	subject := ""
-	for _, c := range repo.Commits {
-		if c.SHA == r.SHA {
-			subject = c.Subject
-		}
-	}
-	mark := warn.Render(m.sym.open)
-	if t := m.ticket(r.TicketID); t != nil && slices.Contains(t.Reviewed, r.SHA) {
-		mark = okStyle.Render(m.sym.done)
-	}
-	label := truncate(filepath.Base(repo.Path), 9)
-	line := fmt.Sprintf("       %-9s %s %s ", label, mark, accent.Render(r.SHA[:min(7, len(r.SHA))]))
-	return line + truncate(subject, max(4, m.width-29))
 }
 
 // noteDialog asks for a one-line review note.

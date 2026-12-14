@@ -15,6 +15,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
@@ -472,7 +473,7 @@ func TestScrollMovesOnlyAtEdges(t *testing.T) {
 	m, _ := newTestModel(t, ft, tickets...)
 	m.width, m.height = 40, 10
 	firstRow := func() string {
-		return strings.Split(ansi.Strip(m.View().Content), "\n")[2]
+		return strings.Split(ansi.Strip(m.View().Content), "\n")[0]
 	}
 	top := firstRow()
 	for range 8 {
@@ -490,48 +491,47 @@ func TestScrollMovesOnlyAtEdges(t *testing.T) {
 }
 
 // Scrolling back to a group's first ticket shows its header, and a view
-// past the end of a shrunk list moves up so no blank rows show below it.
+// past the end of a shrunk list moves up so no blank lines show below it.
 func TestScrollKeepsHeaderAndFillsView(t *testing.T) {
 	m := &Model{rows: []Row{{Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}, {Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}}}
+	lines := []line{{row: 0}, {row: 1}, {row: 1}, {row: 2}, {row: 2}, {row: 3}, {row: 4}, {row: 4}, {row: 5}, {row: 5}}
 	m.cursor, m.offset = 1, 3
-	if got := m.scroll(3); got != 0 {
+	if got := m.scroll(lines, 3); got != 0 {
 		t.Fatalf("offset %d, want the header at 0", got)
 	}
 	m.cursor, m.offset = 5, 9
-	if got := m.scroll(3); got != 3 {
-		t.Fatalf("offset %d, want 3 so the last row is at the bottom", got)
+	if got := m.scroll(lines, 3); got != 7 {
+		t.Fatalf("offset %d, want 7 so the last line is at the bottom", got)
 	}
 }
 
-// A long title gives way to the ticket's badge, so why it needs you stays in
-// sight and the row fits the sidebar.
-func TestTicketBadgeFitsBesideLongTitle(t *testing.T) {
+// A long title is cut to fit beside the short ID, and why the ticket
+// needs you gets its own line under it.
+func TestTicketReasonUnderLongTitle(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: strings.Repeat("long title ", 8), Profile: "default", Draft: true},
 		state.Ticket{ID: "43", Title: "t", Profile: "default"})
 	m.width = 36
 	selectRow(t, m, TicketRow, "43")
-	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
-		if strings.Contains(line, "42") {
-			if !strings.Contains(line, "draft 42") || lipgloss.Width(line) > m.width {
-				t.Fatalf("row %q (%d cells)", line, lipgloss.Width(line))
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	for i, line := range lines {
+		if strings.HasSuffix(line, " 42") {
+			if lipgloss.Width(line) != m.width || !strings.Contains(lines[i+1], "comment draft ready") {
+				t.Fatalf("rows %q / %q", line, lines[i+1])
 			}
 			return
 		}
 	}
-	t.Fatal("no row for 42")
+	t.Fatalf("no row for 42:\n%s", strings.Join(lines, "\n"))
 }
 
-// The ID sits last, whole when the row has room and shortened to its ends
-// when it does not.
+// The ID sits last, shortened to its last four digits when long.
 func TestTicketRowPutsIDLast(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "1221288423553151", Title: "Fix nav", Profile: "default"},
 		state.Ticket{ID: "43", Title: "Add footer", Profile: "default"})
-	for width, want := range map[int]map[string]string{
-		42: {"Fix nav": "1221288423553151", "Add footer": "43"},
-		24: {"Fix nav": "122…151", "Add footer": "43"},
-	} {
+	for _, width := range []int{42, 24} {
+		want := map[string]string{"Fix nav": "·3151", "Add footer": "43"}
 		m.width = width
 		for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
 			for title, id := range want {
@@ -589,5 +589,22 @@ func TestCollapseKeepsCursorOnTicket(t *testing.T) {
 	press(m, "h")
 	if r := m.rows[m.cursor]; r.Kind != TicketRow || r.TicketID != "2" {
 		t.Fatalf("cursor on %+v, want ticket 2", r)
+	}
+}
+
+// Enter on a ticket opens the chat it needs you for, and its row says so.
+func TestEnterOnTicketOpensIdleChat(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "explore", Provider: "claude", Pane: "%9"}}})
+	m.agents = map[string]agentsrc.Row{"c1": {State: agentsrc.Idle}}
+	m.evaluate()
+	m.width = 50
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "claude idle · explore") {
+		t.Fatalf("view:\n%s", view)
+	}
+	selectRow(t, m, TicketRow, "42")
+	press(m, "enter")
+	if got := ft.called("tmux swap-pane"); len(got) != 1 || got[0] != "tmux swap-pane -d -s %9 -t %2" {
+		t.Fatalf("%v", got)
 	}
 }

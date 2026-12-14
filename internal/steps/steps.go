@@ -129,7 +129,7 @@ func (r Runner) Start(ctx context.Context, ticketID, stepKey, target string) (st
 }
 
 func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target string) (string, error) {
-	running := state.StepState{Status: state.StatusRunning}
+	running := state.StepState{Status: state.StatusRunning, Started: time.Now()}
 	switch s.Type {
 	case config.StepAgent:
 		pane, err := r.sendToChat(ctx, tk, expandText(s.Prompt, tk.t, tk.labels))

@@ -40,6 +40,22 @@ var (
 	rowFooter    = []string{"show", "chat", "ticket", "next", "mark", "review"}
 )
 
+// footerNames lists the footer's actions for the selected row.
+func (m *Model) footerNames() []string {
+	if r, ok := m.selected(); ok && r.Kind == CommitRow {
+		return commitFooter
+	}
+	return rowFooter
+}
+
+// firstKey is the first key bound to an action, or "".
+func (m *Model) firstKey(name string) string {
+	if keys := m.deps.Cfg.Keys[name]; len(keys) > 0 {
+		return keys[0]
+	}
+	return ""
+}
+
 // keys names the keys bound to an action, such as "A/z".
 func (m *Model) keys(name string) string { return strings.Join(m.deps.Cfg.Keys[name], "/") }
 

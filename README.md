@@ -60,16 +60,21 @@ checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
-The sidebar groups tickets into **needs you** (an agent waiting, a step
-ready or failed, a draft waiting, or done but unpushed), **working**, and
-**done**. An expanded ticket lists its steps as a checklist; each chat sits
-under the step named after its kind, and other chats follow under `chats`.
+The sidebar groups tickets into **Needs you** (an agent waiting, a step
+ready or failed, a draft waiting, or done but unpushed), **Working**, and
+**Done**. Each ticket that is not done takes two lines: its title and the
+last four digits of its ID, then a bar with one cell per step and why the
+ticket is where it is, such as `claude idle` or `comment draft ready`,
+with the key that answers it. An expanded ticket lists its steps as a
+tree; each chat sits under the step named after its kind, other chats
+follow under `chats`, and an open review lists its commits, the next one
+to read marked.
 
 | Key | Action |
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; on a ticket, the waiting or idle chat it needs you for; runs a ready step; resumes a stopped chat |
 | `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
 | `n` | run the ticket's next ready step |

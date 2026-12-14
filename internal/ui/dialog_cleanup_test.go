@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cleanup"
 )
 
@@ -28,8 +30,8 @@ func TestCleanupDialogAllSelected(t *testing.T) {
 	if got := d.selected(); len(got) != 2 {
 		t.Fatalf("%+v", got)
 	}
-	view := m.View().Content
-	for _, want := range []string{"Remove merged worktrees", "[x]", "3098 Event filters", "Branches are kept."} {
+	view := ansi.Strip(m.View().Content)
+	for _, want := range []string{"Remove merged worktrees", "x 3098 Event filters", "Branches are kept."} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q in\n%s", want, view)
 		}
