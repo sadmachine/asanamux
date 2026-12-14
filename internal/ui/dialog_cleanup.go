@@ -165,9 +165,10 @@ func (d *cleanupDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (d *cleanupDialog) title() string { return "Remove merged worktrees" }
+
 func (d *cleanupDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
-	b.WriteString(accent.Render("Remove merged worktrees") + "\n")
 	b.WriteString(muted.Render("Clean, and merged in every repo") + "\n\n")
 	for i, c := range d.cands {
 		line := fmt.Sprintf("%s %s %s  %s", sym.check(d.checked[i]), c.TicketID, truncate(c.Title, 24), muted.Render(truncate(c.Worktree, max(10, width-40))))
@@ -179,13 +180,13 @@ func (d *cleanupDialog) render(width int, sym symbolSet) string {
 		b.WriteString(line + "\n")
 	}
 	b.WriteString("\n" + muted.Render("Branches are kept.") + "\n\n")
-	b.WriteString(muted.Render("space toggle  a all/none  enter remove  esc later"))
+	b.WriteString(keyHints(sym, "space", "toggle", "a", "all/none", "enter", "remove", "esc", "later"))
 	return b.String()
 }
 
 // archiveDialog confirms archiving a ticket, saying what it will close.
 type archiveDialog struct {
-	id, title    string
+	id, name     string
 	chats, steps int // live panes archiving kills
 	worktree     bool
 }
@@ -196,7 +197,7 @@ func (m *Model) openArchiveDialog(id string) {
 		return
 	}
 	m.syncPanes()
-	d := &archiveDialog{id: id, title: t.Title, worktree: t.Worktree != ""}
+	d := &archiveDialog{id: id, name: t.Title, worktree: t.Worktree != ""}
 	for _, c := range t.Chats {
 		if m.alive(c.Pane) {
 			d.chats++
@@ -221,9 +222,11 @@ func (d *archiveDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (d *archiveDialog) title() string { return "Archive " + strings.TrimPrefix(shortID(d.id), "·") }
+
 func (d *archiveDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
-	b.WriteString(accent.Render("Archive "+d.id) + "\n" + truncate(d.title, width-2) + "\n\n")
+	b.WriteString(bold.Render(truncate(d.name, width)) + "\n\n")
 	var closes []string
 	for _, n := range []struct {
 		count int
@@ -242,6 +245,6 @@ func (d *archiveDialog) render(width int, sym symbolSet) string {
 		b.WriteString("Removes the worktree when clean and merged.\n")
 	}
 	b.WriteString(muted.Render("Branches are kept.") + "\n\n")
-	b.WriteString(muted.Render("y archive  esc cancel"))
+	b.WriteString(keyHints(sym, "y", "archive", "esc", "cancel"))
 	return b.String()
 }

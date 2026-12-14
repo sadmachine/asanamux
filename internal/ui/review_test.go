@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"github.com/charmbracelet/x/ansi"
 	"os"
 	"strings"
 	"testing"
@@ -117,9 +118,7 @@ func TestNoteWithoutFixChat(t *testing.T) {
 	selectRow(t, m, CommitRow, "aaaaaaa1")
 	press(m, "enter")
 	press(m, "N")
-	typeText(m, "x")
-	press(m, "enter")
-	if !strings.Contains(m.status, "no running fix chat") {
+	if m.dialog != nil || !strings.Contains(m.status, "no running fix chat") {
 		t.Fatalf("status %q", m.status)
 	}
 }
@@ -181,5 +180,24 @@ func TestEnterBeforeFirstRefreshDoesNotSplit(t *testing.T) {
 	press(m, "enter")
 	if len(ft.called("tmux split-window")) != 0 || m.shown != "%9" {
 		t.Fatalf("split %v, shown %q", ft.called("tmux split-window"), m.shown)
+	}
+}
+
+// The note box sits at the sidebar's foot without zooming, so Hunk stays
+// in sight, and names the chat the note goes to.
+func TestNoteBoxLeavesHunkInSight(t *testing.T) {
+	m, ft, _ := reviewModel(t)
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	press(m, "N")
+	if _, ok := m.dialog.(*noteDialog); !ok {
+		t.Fatalf("dialog %T, status %q", m.dialog, m.status)
+	}
+	if got := ft.called("tmux resize-pane -Z"); len(got) != 0 {
+		t.Fatalf("zoomed: %v", got)
+	}
+	lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+	if len(lines) != m.height || !strings.Contains(strings.Join(lines[len(lines)-6:], "\n"), "Note → fix chat") {
+		t.Fatalf("view:\n%s", strings.Join(lines, "\n"))
 	}
 }

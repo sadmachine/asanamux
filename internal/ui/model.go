@@ -68,6 +68,7 @@ type Model struct {
 	width      int
 	height     int
 	dialog     dialog
+	zoomed     bool // the open dialog zoomed the sidebar
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a
@@ -368,7 +369,8 @@ func (m *Model) key(k string) tea.Cmd {
 		}
 	case "mark":
 		if r, ok := m.selected(); ok && r.Kind == StepRow {
-			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey})
+			sv, _, _ := m.stepView(r.TicketID, r.StepKey)
+			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey, status: string(sv.Status)})
 		}
 	case "dismiss":
 		if r, ok := m.selected(); ok {

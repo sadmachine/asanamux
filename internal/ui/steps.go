@@ -195,7 +195,7 @@ func (m *Model) dismissDraft(ticketID string) {
 }
 
 // markDialog marks a step done or skipped, or clears its stored status.
-type markDialog struct{ ticketID, key string }
+type markDialog struct{ ticketID, key, status string }
 
 func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	status, ok := map[string]string{"d": state.StatusDone, "s": state.StatusSkipped, "c": ""}[msg.String()]
@@ -208,6 +208,9 @@ func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *markDialog) render(int, symbolSet) string {
-	return accent.Render("Mark "+d.key) + "\n\n" + muted.Render("d done  s skip  c clear  esc cancel")
+func (d *markDialog) title() string { return "Mark " + d.key }
+
+func (d *markDialog) render(width int, sym symbolSet) string {
+	now := "Now " + d.status + "."
+	return muted.Render(now) + "\n\n" + keyHints(sym, "d", "done", "s", "skip", "c", "let asanamux decide", "esc", "cancel")
 }

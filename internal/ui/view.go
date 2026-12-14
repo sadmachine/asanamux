@@ -43,6 +43,9 @@ func (m *Model) sidebarView() string {
 	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
 		foot = append(foot, warn.Render(" "+truncate(msg, m.width-1)))
 	}
+	if box := m.inlineView(); box != "" {
+		foot = append(foot, strings.Split(box, "\n")...)
+	}
 	room := max(1, m.height-len(foot))
 	lines := m.lines()
 	if len(lines) == 0 {
@@ -442,6 +445,9 @@ func (m *Model) repoLabel(t *state.Ticket, rel string) string {
 		}
 	}
 	if rel == "." || rel == "" {
+		if t.Repo == "" {
+			return ""
+		}
 		return filepath.Base(t.Repo)
 	}
 	return filepath.Base(rel)

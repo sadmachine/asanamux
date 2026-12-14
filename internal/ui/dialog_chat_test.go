@@ -106,7 +106,7 @@ func TestChatDialogTakesPaste(t *testing.T) {
 	m, _ := chatModel(t)
 	press(m, "c")
 	m.Update(tea.PasteMsg{Content: "see the\nstack trace"})
-	if got := m.dialog.(*chatDialog).request().Extra; got != "see the stack trace" {
+	if got := m.dialog.(*chatDialog).request().Extra; got != "see the\nstack trace" {
 		t.Fatalf("extra %q", got)
 	}
 }

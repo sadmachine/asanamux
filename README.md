@@ -83,18 +83,18 @@ to read marked.
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; on a ticket, the waiting or idle chat it needs you for; runs a ready step; resumes a stopped chat |
 | `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
-| `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
+| `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
-| `N` | paste a review note about what Hunk shows into the fix chat, without sending it |
+| `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
 | `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
-| `?` | list every key |
+| `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
 Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,

@@ -2,8 +2,10 @@ package ui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -33,7 +35,7 @@ func (m *Model) reviewKey(action string) tea.Cmd {
 	case "next_commit", "prev_commit":
 		m.stepCommit(r, action == "next_commit")
 	case "note":
-		m.openDialog(&noteDialog{ticketID: r.TicketID})
+		m.openNote(r.TicketID)
 	}
 	return nil
 }
@@ -230,11 +232,52 @@ func (m *Model) sendNote(ticketID, note string) {
 	}
 }
 
-// noteDialog asks for a one-line review note.
-type noteDialog struct {
-	ticketID string
-	text     textField
+// openNote opens the note box at the sidebar's foot, naming the fix chat
+// it goes to and where Hunk is, once both exist.
+func (m *Model) openNote(ticketID string) {
+	hp := m.hunk[ticketID]
+	if !m.alive(hp.pane) {
+		m.status = "open a commit in Hunk first"
+		return
+	}
+	c, ok := m.latestFixChat(ticketID)
+	if !ok {
+		m.status = "no running fix chat"
+		return
+	}
+	target := c.Kind + " chat"
+	if c.Provider != "" {
+		target = c.Provider + " (" + c.Kind + ")"
+	}
+	d := &noteDialog{ticketID: ticketID, target: target}
+	if loc, err := (review.Hunk{Run: m.deps.Run}).Context(context.Background(), hp.pane); err == nil {
+		d.place = loc.File
+		if loc.Line > 0 {
+			d.place = fmt.Sprintf("%s:%d", loc.File, loc.Line)
+		}
+	}
+	if t := m.ticket(ticketID); t != nil {
+		for _, r := range m.repos[ticketID] {
+			if r.Path == hp.repo {
+				if label := m.repoLabel(t, r.Rel); label != "" {
+					d.place = strings.TrimSuffix(label+" · "+d.place, " · ")
+				}
+			}
+		}
+	}
+	m.openDialog(d)
 }
+
+// noteDialog asks for a one-line review note, in a box at the sidebar's foot
+// so Hunk stays in sight.
+type noteDialog struct {
+	ticketID, target, place string
+	text                    textField
+}
+
+func (d *noteDialog) inline() {}
+
+func (d *noteDialog) title() string { return "Note → " + d.target }
 
 func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
@@ -254,6 +297,11 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 func (d *noteDialog) paste(text string) { d.text.paste(text) }
 
 func (d *noteDialog) render(width int, sym symbolSet) string {
-	return accent.Render("Review note") + "\n\n" + truncate(d.text.String(), width-2) + muted.Render("▏") +
-		"\n\n" + muted.Render("enter paste into the fix chat  esc cancel")
+	var b strings.Builder
+	if d.place != "" {
+		b.WriteString(muted.Render(truncate(d.place, width)) + "\n")
+	}
+	b.WriteString(d.text.view(width, "What should change here?", true) + "\n")
+	b.WriteString(keyHints(sym, "enter", "paste", "esc", "cancel"))
+	return b.String()
 }
