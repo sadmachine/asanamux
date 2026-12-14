@@ -294,7 +294,7 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *noteDialog) paste(text string) { d.text.paste(text) }
+func (d *noteDialog) paste(_ *Model, text string) { d.text.paste(text) }
 
 func (d *noteDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder

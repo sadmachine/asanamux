@@ -103,7 +103,8 @@ func (m *Model) scroll(lines []line, room int) int {
 	return m.offset
 }
 
-// emptyView fills room lines with how to hand a ticket over.
+// emptyView fills room lines with how to hand a ticket over, or, when the
+// filter hides every ticket, how to clear it.
 func (m *Model) emptyView(room int) string {
 	w := max(10, m.width-4)
 	msg := []string{
@@ -111,6 +112,14 @@ func (m *Model) emptyView(room int) string {
 		"",
 		muted.Width(w).Align(lipgloss.Center).Render("Hand one over from asanamate with the asanamux action, or run"),
 		working.Render(truncate("asanamux add --id …", w)),
+	}
+	if m.filter != "" {
+		msg = []string{
+			bold.Render("No tickets match"),
+			"",
+			working.Render(truncate("/"+m.filter, w)),
+			muted.Width(w).Align(lipgloss.Center).Render("Press " + m.keys("filter") + ", then esc to clear the filter."),
+		}
 	}
 	body := lipgloss.NewStyle().Width(m.width).Align(lipgloss.Center).Render(strings.Join(msg, "\n"))
 	top := max(0, (room-lipgloss.Height(body))/3)

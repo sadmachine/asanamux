@@ -159,4 +159,43 @@ func (f *textField) view(width int, placeholder string, focused bool) string {
 }
 
 // paster is a dialog that takes pasted text.
-type paster interface{ paste(text string) }
+type paster interface{ paste(m *Model, text string) }
+
+// filterDialog narrows the ticket list as the user types, in a box at the
+// sidebar's foot. Enter keeps the filter; esc clears it.
+type filterDialog struct{ text textField }
+
+func (d *filterDialog) inline() {}
+
+func (d *filterDialog) title() string { return "Filter tickets" }
+
+func (d *filterDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc":
+		d.text.value = nil
+		m.closeDialog()
+	case "enter":
+		m.closeDialog()
+	case "up":
+		m.move(-1)
+		return nil
+	case "down":
+		m.move(1)
+		return nil
+	default:
+		d.text.key(msg)
+	}
+	m.filter = d.text.String()
+	m.rebuild()
+	return nil
+}
+
+func (d *filterDialog) paste(m *Model, text string) {
+	d.text.paste(text)
+	m.filter = d.text.String()
+	m.rebuild()
+}
+
+func (d *filterDialog) render(width int, sym symbolSet) string {
+	return d.text.view(width, "Title or ID", true) + "\n" + keyHints(sym, "enter", "keep", "esc", "clear")
+}

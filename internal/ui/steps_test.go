@@ -118,3 +118,25 @@ func TestStepsRenderAsChecklistWithChatsNested(t *testing.T) {
 		t.Fatalf("nested chat repeats its kind:\n%s", view)
 	}
 }
+
+// Enter on a ready step shows it without running it; n on that row runs it.
+func TestEnterShowsReadyStepAndNRunsIt(t *testing.T) {
+	m, ft := stepModel(t, map[string]state.StepState{"fix": {Status: "done"}})
+	selectRow(t, m, StepRow, "lint")
+	press(m, "enter")
+	runs := func() (n int) {
+		for _, c := range ft.called("tmux respawn-pane") {
+			if strings.HasSuffix(c, " lint") {
+				n++
+			}
+		}
+		return n
+	}
+	if runs() != 0 {
+		t.Fatal("enter ran the step")
+	}
+	pressRun(m, "n")
+	if runs() != 1 {
+		t.Fatalf("n did not run lint: %v", ft.called("tmux respawn-pane"))
+	}
+}

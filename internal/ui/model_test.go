@@ -613,3 +613,62 @@ func TestEnterOnTicketOpensIdleChat(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestFilterNarrowsTickets(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "3151", Title: "Fix login", Profile: "default"},
+		state.Ticket{ID: "3098", Title: "Add search", Profile: "default"})
+	tickets := func() []string {
+		var ids []string
+		for _, r := range m.rows {
+			if r.Kind == TicketRow {
+				ids = append(ids, r.TicketID)
+			}
+		}
+		return ids
+	}
+	press(m, "/")
+	for _, k := range "LOG" {
+		press(m, string(k))
+	}
+	if got := tickets(); len(got) != 1 || got[0] != "3151" {
+		t.Fatalf("title filter: %v", got)
+	}
+	press(m, "enter")
+	if m.dialog != nil || len(tickets()) != 1 || !strings.Contains(m.statusLeft(), "FILTER") {
+		t.Fatalf("enter did not keep the filter: %q", m.statusLeft())
+	}
+	press(m, "/")
+	press(m, "esc")
+	if m.filter != "" || len(tickets()) != 2 {
+		t.Fatalf("esc did not clear the filter: %v", tickets())
+	}
+	press(m, "/")
+	m.Update(tea.PasteMsg{Content: "309"})
+	if got := tickets(); len(got) != 1 || got[0] != "3098" {
+		t.Fatalf("ID filter: %v", got)
+	}
+	m.Update(tea.PasteMsg{Content: "x"})
+	if !strings.Contains(m.View().Content, "No tickets match") {
+		t.Fatal("no empty-filter message")
+	}
+}
+
+func TestTopAndBottomJump(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Title: "a", Profile: "default"},
+		state.Ticket{ID: "2", Title: "b", Profile: "default"})
+	press(m, "G")
+	if m.cursor != len(m.rows)-1 {
+		t.Fatalf("G: cursor %d of %d", m.cursor, len(m.rows))
+	}
+	press(m, "g")
+	if r, ok := m.selected(); !ok || m.cursor == 0 || r.Kind == GroupHeader {
+		t.Fatalf("g: cursor %d", m.cursor)
+	}
+	for i := 0; i < m.cursor; i++ {
+		if selectable(m.rows[i]) {
+			t.Fatalf("g left row %d above the cursor", i)
+		}
+	}
+}

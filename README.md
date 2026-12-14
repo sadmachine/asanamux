@@ -87,10 +87,12 @@ to read marked.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; runs a ready step; resumes a stopped chat |
+| `g` / `G` | first or last row |
+| `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
+| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
 | `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
-| `n` | run the ticket's next ready step |
+| `n` | run the selected step when it is ready, else the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
@@ -103,10 +105,12 @@ to read marked.
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
-Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
-the keys you set. Each key serves one action, and the arrows, `h`, `j`,
+the keys you set. Each key serves one action; a key you gave another
+action before `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
+that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
 ## Workflow

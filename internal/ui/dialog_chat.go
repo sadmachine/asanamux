@@ -132,7 +132,7 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 }
 
 // paste adds pasted text to the extra context, whichever field has focus.
-func (d *chatDialog) paste(text string) { d.extra.paste(text) }
+func (d *chatDialog) paste(_ *Model, text string) { d.extra.paste(text) }
 
 func (d *chatDialog) title() string { return d.heading }
 

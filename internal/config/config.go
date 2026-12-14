@@ -137,7 +137,13 @@ var DefaultKeys = map[string][]string{
 	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
 	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
+	"top": {"g"}, "bottom": {"G"}, "filter": {"/"},
 }
+
+// lateActions were added after configs were written against the others.
+// Their default keys give way to a key the config gives another action, so
+// those configs keep loading.
+var lateActions = []string{"ticket", "top", "bottom", "filter"}
 
 // NavKeys move, expand, and quit in the sidebar. They are handled before
 // actions (ui.Model.key), so no action may use them.
@@ -244,10 +250,19 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("%s: keys.%s: unknown action", path, action)
 		}
 		keys[action] = v
-		// Preserve shortcuts configured before the ticket reader was added.
-		if _, set := c.Keys["ticket"]; !set && slices.Contains(v, "T") {
-			keys["ticket"] = nil
+	}
+	for _, late := range lateActions {
+		if _, set := c.Keys[late]; set {
+			continue
 		}
+		keys[late] = slices.DeleteFunc(slices.Clone(keys[late]), func(k string) bool {
+			for action, v := range c.Keys {
+				if action != late && slices.Contains(v, k) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	c.Keys = keys
 	if err := c.sharedKey(); err != nil {

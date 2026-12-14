@@ -57,6 +57,7 @@ type Model struct {
 	cursor   int
 	offset   int // first row drawn
 	expanded map[string]bool
+	filter   string            // shows only tickets whose title or ID holds it
 	shown    string            // pane in the work slot
 	summary  map[string]string // ticket ID -> parked summary pane
 	hunk     map[string]hunkPane
@@ -172,7 +173,7 @@ func (m *Model) rebuild() {
 	if old < len(m.rows) {
 		cur = m.rows[old]
 	}
-	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded, m.repos)
+	m.rows = BuildRows(m.matching(), m.views, m.expanded, m.repos)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
@@ -187,6 +188,22 @@ func (m *Model) rebuild() {
 	}
 	m.cursor = max(0, min(old, len(m.rows)-1))
 	m.move(0)
+}
+
+// matching lists the tickets the filter lets through, all of them when it
+// is empty. It matches the title or ID, ignoring case.
+func (m *Model) matching() []state.Ticket {
+	if m.filter == "" {
+		return m.st.Tickets
+	}
+	f := strings.ToLower(m.filter)
+	var out []state.Ticket
+	for _, t := range m.st.Tickets {
+		if strings.Contains(strings.ToLower(t.Title), f) || strings.Contains(strings.ToLower(t.ID), f) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // move steps the cursor one row up (-1) or down (1), skipping group
@@ -282,7 +299,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.chatStarted(msg)
 	case tea.PasteMsg:
 		if p, ok := m.dialog.(paster); ok {
-			p.paste(msg.Content)
+			p.paste(m, msg.Content)
 		}
 	case tea.KeyPressMsg:
 		if m.dialog != nil {
@@ -347,6 +364,14 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	m.status = ""
 	switch m.action(k) {
+	case "top":
+		m.cursor = 0
+		m.move(0)
+	case "bottom":
+		m.cursor = max(0, len(m.rows)-1)
+		m.move(0)
+	case "filter":
+		m.openDialog(&filterDialog{text: textField{value: []rune(m.filter)}})
 	case "show":
 		if r, ok := m.selected(); ok {
 			return m.show(r)
@@ -365,7 +390,7 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.reviewKey(m.action(k))
 	case "next":
 		if r, ok := m.selected(); ok {
-			return m.nextStep(r.TicketID)
+			return m.nextStep(r)
 		}
 	case "mark":
 		if r, ok := m.selected(); ok && r.Kind == StepRow {

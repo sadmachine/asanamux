@@ -132,8 +132,13 @@ func (m *Model) statusLeft() string {
 	mode, color := "QUEUE", "blue"
 	if r, ok := m.selected(); ok && r.Kind == CommitRow {
 		mode, color = "REVIEW", "magenta"
+	} else if m.filter != "" {
+		mode, color = "FILTER", "yellow"
 	}
 	left := "#[fg=black,bg=" + color + ",bold] " + mode + " #[default] "
+	if m.filter != "" {
+		left += tc("fg=yellow", "/"+m.filter) + "  "
+	}
 	if crumb := m.crumb(); crumb != "" {
 		left += crumb + "  "
 	}
@@ -206,7 +211,7 @@ func (m *Model) hints() [][2]string {
 		add("ticket", "ticket")
 	case r.Kind == StepRow:
 		add("show", "open")
-		add("next", "run next")
+		add("next", "run")
 		add("mark", "mark")
 		add("chat", "new chat")
 	default:

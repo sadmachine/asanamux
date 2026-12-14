@@ -17,11 +17,14 @@ type action struct {
 
 // actions lists every configurable action in help order.
 var actions = []action{
+	{name: "top", group: "Move", help: "first row"},
+	{name: "bottom", group: "Move", help: "last row"},
+	{name: "filter", group: "Move", help: "filter tickets"},
 	{name: "show", group: "Ticket", help: "open the row, focus it"},
 	{name: "ticket", group: "Ticket", help: "ticket in asanamate"},
 	{name: "chat", group: "Ticket", help: "new chat"},
 	{name: "archive", group: "Ticket", help: "archive…"},
-	{name: "next", group: "Steps", help: "run next step"},
+	{name: "next", group: "Steps", help: "run this or the next step"},
 	{name: "mark", group: "Steps", help: "mark done or skipped", rows: []RowKind{StepRow}},
 	{name: "dismiss", group: "Steps", help: "dismiss draft badge"},
 	{name: "review", group: "Review", help: "start review"},

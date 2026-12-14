@@ -40,8 +40,15 @@ func (m *Model) stepView(ticketID, key string) (workflow.StepView, config.Step, 
 	return workflow.StepView{}, config.Step{}, false
 }
 
-// nextStep runs the ticket's first step that is ready.
-func (m *Model) nextStep(ticketID string) tea.Cmd {
+// nextStep runs the step on row r when it is ready, else the ticket's first
+// ready step.
+func (m *Model) nextStep(r Row) tea.Cmd {
+	ticketID := r.TicketID
+	if r.Kind == StepRow {
+		if sv, _, ok := m.stepView(ticketID, r.StepKey); ok && (sv.Status == workflow.Available || sv.Status == workflow.Failed) {
+			return m.runStep(ticketID, r.StepKey)
+		}
+	}
 	for _, s := range m.views[ticketID].Steps {
 		if s.Hidden || s.Status != workflow.Available && s.Status != workflow.Failed {
 			continue
@@ -95,10 +102,10 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 }
 
 // showStep shows a running command's pane, else the step's newest chat,
-// starts a ready step, or falls back to the summary.
+// or falls back to the summary. It never starts a step: that is the next
+// action's job.
 func (m *Model) showStep(r Row) (tea.Cmd, bool) {
-	sv, _, ok := m.stepView(r.TicketID, r.StepKey)
-	if !ok {
+	if _, _, ok := m.stepView(r.TicketID, r.StepKey); !ok {
 		return nil, false
 	}
 	t := m.ticket(r.TicketID)
@@ -110,9 +117,6 @@ func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 		if t.Chats[i].Kind == r.StepKey {
 			return m.show(Row{Kind: ChatRow, TicketID: r.TicketID, ChatID: t.Chats[i].ID}), true
 		}
-	}
-	if sv.Status == workflow.Available || sv.Status == workflow.Failed {
-		return m.runStep(r.TicketID, r.StepKey), true
 	}
 	return nil, false
 }
