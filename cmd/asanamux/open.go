@@ -20,6 +20,9 @@ func ensureSession(ctx context.Context, cfg config.Config, c tmux.Client, self s
 	if err != nil {
 		return err
 	}
-	_, err = c.Split(ctx, side, cfg.Sidebar.Width, tmux.PaneSpec{Dir: home, Argv: []string{self, "summary"}})
-	return err
+	work, err := c.Split(ctx, side, cfg.Sidebar.Width, tmux.PaneSpec{Dir: home, Argv: []string{self, "summary"}})
+	if err != nil {
+		return err
+	}
+	return c.MarkSummary(ctx, work)
 }

@@ -57,14 +57,24 @@ func TestPasteWithoutEnter(t *testing.T) {
 
 func TestPanesParses(t *testing.T) {
 	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
-		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\n%4\t0\t\tasanamux\n"}, nil
+		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\n%4\t0\t\tasanamux\t1\n"}, nil
 	}}
 	got, err := (Client{Run: f}).Panes(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%4"].Dead {
+	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%3"].Summary || got["%4"].Dead || !got["%4"].Summary {
 		t.Fatalf("%+v", got)
+	}
+}
+
+func TestMarkSummaryArgv(t *testing.T) {
+	f := &cmdrun.Fake{}
+	if err := (Client{Run: f}).MarkSummary(context.Background(), "%4"); err != nil {
+		t.Fatal(err)
+	}
+	if got := argv(f.Recorded()[0]); got != "tmux set-option -p -t %4 @asanamux-summary 1" {
+		t.Fatalf("got\n%s", got)
 	}
 }
 

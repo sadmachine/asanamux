@@ -433,12 +433,14 @@ func (m *Model) summaryPane(id string) string {
 	if t := m.ticket(id); t != nil {
 		home = t.Repo
 	}
-	p, err := m.deps.Tmux.NewParkedPane(context.Background(), tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
+	ctx := context.Background()
+	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
 	if m.fail(err) {
 		return ""
 	}
 	m.summary[id] = p
-	m.panes[p] = tmux.PaneInfo{Session: tmux.Park}
+	m.panes[p] = tmux.PaneInfo{Session: tmux.Park, Summary: true}
+	m.fail(m.deps.Tmux.MarkSummary(ctx, p))
 	return p
 }
 
@@ -451,8 +453,8 @@ func (m *Model) syncPanes() {
 }
 
 // display swaps pane into the work slot, recreating the slot when its pane
-// is gone (tmux restarted, or the pane was killed). A ticket summary swapped
-// out is closed, since it would keep reading git while parked.
+// is gone (tmux restarted, or the pane was killed). A summary swapped out is
+// closed, since it would keep reading git while parked.
 func (m *Model) display(pane string) {
 	if pane == m.shown {
 		return
@@ -465,16 +467,19 @@ func (m *Model) display(pane string) {
 			return
 		}
 		m.shown = slot
-		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main}
+		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main, Summary: true}
+		m.fail(m.deps.Tmux.MarkSummary(ctx, slot))
 	}
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
 	old := m.shown
 	m.shown = pane
+	if m.panes[old].Summary {
+		_ = m.deps.Tmux.Kill(ctx, old)
+	}
 	for id, p := range m.summary {
 		if p == old {
-			_ = m.deps.Tmux.Kill(ctx, p)
 			delete(m.summary, id)
 		}
 	}

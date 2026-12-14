@@ -28,6 +28,7 @@ type fakeTmux struct {
 	panes    map[string]bool // pane id -> alive
 	failSwap bool
 	hunks    map[string]string // Hunk window pane -> repo
+	summary  map[string]bool   // panes marked as summaries
 	next     int
 	calls    []string
 }
@@ -48,6 +49,12 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 		return cmdrun.Result{Stdout: `{"sessions":[` + strings.Join(list, ",") + `]}`}, nil
 	case c.Argv[0] != "tmux":
 		return cmdrun.Result{}, nil
+	case c.Argv[1] == "set-option" && c.Argv[5] == "@asanamux-summary":
+		if f.summary == nil {
+			f.summary = map[string]bool{}
+		}
+		f.summary[c.Argv[4]] = true
+		return cmdrun.Result{}, nil
 	case c.Argv[1] == "respawn-pane" && slices.Contains(c.Argv, "hunk"):
 		if f.hunks == nil {
 			f.hunks = map[string]string{}
@@ -61,7 +68,11 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			if alive {
 				dead = "0"
 			}
-			b.WriteString(id + "\t" + dead + "\t0\tasanamux\n")
+			mark := ""
+			if f.summary[id] {
+				mark = "1"
+			}
+			b.WriteString(id + "\t" + dead + "\t0\tasanamux\t" + mark + "\n")
 		}
 		return cmdrun.Result{Stdout: b.String()}, nil
 	case c.Argv[1] == "swap-pane" && (f.failSwap || !f.panes[c.Argv[4]] || !f.panes[c.Argv[6]]):
@@ -351,6 +362,19 @@ func TestSummaryClosedWhenSwappedOut(t *testing.T) {
 	}
 	if _, ok := m.summary["42"]; ok {
 		t.Fatal("closed summary still recorded")
+	}
+}
+
+// The work pane a sidebar starts with may be a summary it did not open: the
+// session's first one, or one opened before the sidebar restarted. Its mark
+// still closes it once swapped out.
+func TestUntrackedSummaryClosedWhenSwappedOut(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}, summary: map[string]bool{"%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
+	selectRow(t, m, ChatRow, "c1")
+	press(m, "enter")
+	if got := ft.called("tmux kill-pane"); len(got) != 1 || got[0] != "tmux kill-pane -t %2" {
+		t.Fatalf("%v", got)
 	}
 }
 
