@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"maps"
+	"slices"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -68,7 +69,7 @@ func (m *Model) runStep(ticketID, key string) tea.Cmd {
 	}
 	switch cfg.Type {
 	case config.StepChat:
-		m.status = key + ": start a chat with c, then mark it done with x"
+		m.openFinishChatDialog(ticketID, key)
 		return nil
 	case config.StepReview:
 		m.openReview(ticketID)
@@ -168,7 +169,7 @@ func (m *Model) pollSteps(slow bool) tea.Cmd {
 	}
 }
 
-func (m *Model) setStepStatus(ticketID, key, status string) {
+func (m *Model) setStepStatus(ticketID, key, status string) bool {
 	st, err := m.deps.Store.Update(func(s *state.State) error {
 		t := s.Ticket(ticketID)
 		if t == nil {
@@ -184,10 +185,12 @@ func (m *Model) setStepStatus(ticketID, key, status string) {
 		t.Steps[key] = state.StepState{Status: status}
 		return nil
 	})
-	if !m.fail(err) {
-		m.st = st
-		m.evaluate()
+	if m.fail(err) {
+		return false
 	}
+	m.st = st
+	m.evaluate()
+	return true
 }
 
 func (m *Model) dismissDraft(ticketID string) {
@@ -201,6 +204,57 @@ func (m *Model) dismissDraft(ticketID string) {
 		m.st = st
 		m.evaluate()
 	}
+}
+
+type finishChatDialog struct{ ticketID, key, next string }
+
+func (m *Model) openFinishChatDialog(ticketID, key string) {
+	t := *m.ticket(ticketID)
+	if !slices.ContainsFunc(t.Chats, func(c state.Chat) bool { return c.Kind == key }) {
+		m.status = key + ": start a chat with c, then mark it done with x"
+		return
+	}
+	// Preview completion without changing the ticket until the user confirms.
+	steps := t.Steps
+	t.Steps = make(map[string]state.StepState, len(steps)+1)
+	maps.Copy(t.Steps, steps)
+	t.Steps[key] = state.StepState{Status: state.StatusDone}
+	d := &finishChatDialog{ticketID: ticketID, key: key}
+	view := m.ticketView(t)
+	for _, step := range view.Steps {
+		if step.Key == view.Stage && !step.Hidden && step.Status == workflow.Available && step.Type != config.StepChat {
+			d.next = step.Key
+			break
+		}
+	}
+	m.openDialog(d)
+}
+
+func (d *finishChatDialog) title() string { return "Finish " + d.key }
+
+func (d *finishChatDialog) render(width int, sym symbolSet) string {
+	question := "Mark " + d.key + " done"
+	if d.next != "" {
+		question += " and start " + d.next
+	}
+	return question + "?\n\n" + keyHints(sym, "enter", "yes", "esc", "cancel")
+}
+
+func (d *finishChatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc", "n":
+		m.closeDialog()
+	case "y", "enter":
+		m.closeDialog()
+		if !m.setStepStatus(d.ticketID, d.key, state.StatusDone) || d.next == "" {
+			return nil
+		}
+		// A refresh while the dialog was open may have changed what is ready.
+		if s, _, ok := m.stepView(d.ticketID, d.next); ok && !s.Hidden && s.Status == workflow.Available {
+			return m.runStep(d.ticketID, d.next)
+		}
+	}
+	return nil
 }
 
 // markDialog marks a step done or skipped, or clears its stored status.

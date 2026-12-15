@@ -159,9 +159,13 @@ func (m *Model) apply(s snapshotMsg) {
 // evaluate recomputes every ticket's workflow view and the rows.
 func (m *Model) evaluate() {
 	for _, t := range m.st.Tickets {
-		m.views[t.ID] = workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: m.repos[t.ID], PRs: m.prs, Agents: m.agents})
+		m.views[t.ID] = m.ticketView(t)
 	}
 	m.rebuild()
+}
+
+func (m *Model) ticketView(t state.Ticket) workflow.View {
+	return workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: m.repos[t.ID], PRs: m.prs, Agents: m.agents})
 }
 
 // rebuild lays the rows out again, keeping the cursor on the same row, else
