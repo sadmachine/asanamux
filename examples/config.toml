@@ -11,6 +11,8 @@
 show = ["asanamate", "show", "--format", "md", "{id}"]
 
 [comment]
+# Latest comment from someone else, for the sidebar's feedback watch.
+feedback = ["asanamate", "show", "--format", "feedback", "{id}"]
 # Save a comment draft (Markdown on stdin); asanamux never posts comments.
 draft = ["asanamate", "draft", "{id}", "-"]
 # Exit 0 while a draft waits, 1 once it is posted or discarded.

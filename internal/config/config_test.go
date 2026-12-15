@@ -206,3 +206,17 @@ func TestLateActionsYieldTheirKeys(t *testing.T) {
 		t.Fatalf("keys: %v", c.Keys)
 	}
 }
+
+func TestFeedbackConfig(t *testing.T) {
+	c, err := Load(writeConfig(t, `[keys]
+chat=["w"]
+[comment]
+feedback=["replies","{id}"]`))
+	if err != nil || len(c.Keys["feedback"]) != 0 || strings.Join(c.Comment.Feedback, " ") != "replies {id}" {
+		t.Fatalf("keys %v, feedback %v, error %v", c.Keys, c.Comment.Feedback, err)
+	}
+	if _, err := Load(writeConfig(t, `[comment]
+feedback=[]`)); err == nil || !strings.Contains(err.Error(), "comment.feedback") {
+		t.Fatalf("empty command: %v", err)
+	}
+}

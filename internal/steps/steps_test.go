@@ -279,8 +279,14 @@ func TestAutoStepStarts(t *testing.T) {
 	e := setup(t)
 	_, _ = e.r.Store.Update(func(s *state.State) error {
 		s.Ticket("42").Steps = map[string]state.StepState{"fix": {Status: "done"}, "dev push": {Status: "done"}, "lint": {Status: "done"}, "comment": {Status: "skipped"}}
+		s.Ticket("42").Feedback = &state.Feedback{}
 		return nil
 	})
+	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
+	if len(e.calls("tmux respawn-pane")) != 0 {
+		t.Fatal("auto step started while waiting for feedback")
+	}
+	_, _ = e.r.Store.Update(func(s *state.State) error { s.Ticket("42").Feedback = nil; return nil })
 	_, _ = e.r.Poll(context.Background(), "42", e.panes, repos, false)
 	if len(e.calls("tmux respawn-pane")) != 1 || e.step(t, "auto").Status != "running" {
 		t.Fatalf("auto step not started: %+v", e.step(t, "auto"))

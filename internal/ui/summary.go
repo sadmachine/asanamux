@@ -224,9 +224,13 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 		a.action = "archive"
 	}
 	labels := map[string]string{"show": "open the chat", "next": "run the step", "review": "open in Hunk",
-		"chat": "new chat", "ticket": "open the ticket", "archive": "archive"}
+		"chat": "new chat", "ticket": "open the ticket", "archive": "archive", "feedback": "clear feedback wait"}
 	var hints []string
-	for _, action := range []string{a.action, "chat", "ticket"} {
+	actions := []string{a.action, "chat", "ticket"}
+	if t.Feedback != nil && t.Feedback.Reply != "" {
+		actions = append(actions, "feedback")
+	}
+	for _, action := range actions {
 		if k := m.firstKey(action); k != "" && !slices.ContainsFunc(hints, func(h string) bool { return strings.HasSuffix(h, labels[action]) }) {
 			hints = append(hints, keyHints(m.sym, k, labels[action]))
 		}

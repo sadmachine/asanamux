@@ -35,9 +35,19 @@ type Ticket struct {
 	Chats       []Chat               `json:"chats,omitempty"`
 	Steps       map[string]StepState `json:"steps,omitempty"`
 	Reviewed    []string             `json:"reviewed,omitempty"`
+	Feedback    *Feedback            `json:"feedback,omitempty"`
 	Draft       bool                 `json:"draft,omitempty"`
 	Archived    bool                 `json:"archived,omitempty"`
 	Added       time.Time            `json:"added"`
+}
+
+// Feedback records the latest other person's comment when waiting began.
+// Reply holds the author's name until the user acknowledges it.
+type Feedback struct {
+	Since     time.Time `json:"since"`
+	CommentID string    `json:"comment_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	Reply     string    `json:"reply,omitempty"`
 }
 
 // Chat is one agent session under a ticket.

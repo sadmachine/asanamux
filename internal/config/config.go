@@ -23,7 +23,9 @@ type Config struct {
 		Show []string `toml:"show"`
 	} `toml:"ticket"`
 	Comment struct {
-		Draft       []string `toml:"draft"`
+		Draft []string `toml:"draft"`
+		// Feedback returns the newest comment from another person, or JSON null.
+		Feedback    []string `toml:"feedback"`
 		DraftExists []string `toml:"draft_exists"`
 	} `toml:"comment"`
 	Agents struct {
@@ -137,14 +139,14 @@ func (d *Duration) UnmarshalText(b []byte) error {
 var DefaultKeys = map[string][]string{
 	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
-	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
+	"feedback": {"w"}, "dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
 	"top": {"g"}, "bottom": {"G"}, "filter": {"/"},
 }
 
 // lateActions were added after configs were written against the others.
 // Their default keys give way to a key the config gives another action, so
 // those configs keep loading.
-var lateActions = []string{"ticket", "top", "bottom", "filter"}
+var lateActions = []string{"ticket", "top", "bottom", "filter", "feedback"}
 
 // NavKeys move, expand, and quit in the sidebar. They are handled before
 // actions (ui.Model.key), so no action may use them.
@@ -171,6 +173,7 @@ func (c Config) sharedKey() error {
 // Default returns the config used when no file exists.
 func Default() Config {
 	var c Config
+	c.Comment.Feedback = []string{"asanamate", "show", "--format", "feedback", "{id}"}
 	c.Workspace.Remove = []string{"git", "-C", "{repo}", "worktree", "remove", "{path}"}
 	c.Cleanup.Interval = Duration{time.Hour}
 	c.Cleanup.MergedInto = "origin/HEAD"
@@ -283,6 +286,9 @@ func (c Config) validate() error {
 	case "", SymbolsNerd, SymbolsUnicode, SymbolsASCII:
 	default:
 		return fmt.Errorf("symbols: %q is not nerd, unicode, or ascii", c.Symbols)
+	}
+	if len(c.Comment.Feedback) == 0 || strings.TrimSpace(c.Comment.Feedback[0]) == "" {
+		return errors.New("comment.feedback: command required")
 	}
 	if c.Sidebar.Width < 20 {
 		return errors.New("sidebar.width: want at least 20")
