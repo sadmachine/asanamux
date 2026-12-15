@@ -18,6 +18,7 @@ import (
 type State struct {
 	Version      int      `json:"version"`
 	LastProvider string   `json:"last_provider,omitempty"`
+	LastEffort   string   `json:"last_effort,omitempty"`
 	Tickets      []Ticket `json:"tickets"`
 }
 
@@ -44,6 +45,7 @@ type Chat struct {
 	ID        string          `json:"id"`
 	Kind      string          `json:"kind"` // KindExplore or KindFix
 	Provider  string          `json:"provider"`
+	Effort    string          `json:"effort,omitempty"`
 	Pane      string          `json:"pane,omitempty"`
 	SessionID string          `json:"session_id,omitempty"`
 	Dir       string          `json:"dir"`

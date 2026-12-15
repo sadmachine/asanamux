@@ -53,6 +53,16 @@ func TestChatDialogBuildsRequest(t *testing.T) {
 	}
 	press(m, "right") // kind: explore
 	press(m, "tab")
+	press(m, "tab") // effort
+	if d.request().Effort != "medium" {
+		t.Fatalf("default effort: %+v", d.request())
+	}
+	press(m, "right")
+	press(m, "space")
+	if d.request().Effort != "low" {
+		t.Fatalf("wrapped effort: %+v", d.request())
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
 	press(m, "tab") // extra text
 	for _, r := range "look at nav" {
 		m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
@@ -60,13 +70,14 @@ func TestChatDialogBuildsRequest(t *testing.T) {
 	press(m, "tab")
 	press(m, "space") // db off
 	r := d.request()
-	if r.Kind != state.KindExplore || r.Extra != "look at nav" || r.Options["db"] || r.TicketID != "42" {
+	if r.Effort != "high" || r.Kind != state.KindExplore || r.Extra != "look at nav" || r.Options["db"] || r.TicketID != "42" {
 		t.Fatalf("%+v", r)
 	}
 }
 
 func TestChatDialogSubmitStartsChat(t *testing.T) {
 	m, ft := chatModel(t)
+	m.st.LastEffort = "low"
 	press(m, "c")
 	press(m, "right") // explore, no worktree needed
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -74,7 +85,7 @@ func TestChatDialogSubmitStartsChat(t *testing.T) {
 		t.Fatal("dialog still open or no start command")
 	}
 	m.Update(cmd())
-	if got := ft.called("tmux respawn-pane"); len(got) != 1 || !strings.Contains(got[0], "sh -c "+`exec "$@"`) {
+	if got := ft.called("tmux respawn-pane"); len(got) != 1 || !strings.Contains(got[0], "sh -c "+`exec "$@"`) || !strings.HasSuffix(got[0], "claude --effort low") {
 		t.Fatalf("%v", got)
 	}
 	if m.shown == "%2" {
