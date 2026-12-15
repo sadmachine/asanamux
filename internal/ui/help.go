@@ -116,7 +116,7 @@ func legend(sym symbolSet) helpGroup {
 	}}
 }
 
-func (d *helpDialog) render(width int, sym symbolSet) string {
+func (d *helpDialog) render(width, height int, sym symbolSet) string {
 	groups := append(append([]helpGroup{}, d.groups...), legend(sym))
 	draw := func(g helpGroup) string {
 		var b strings.Builder

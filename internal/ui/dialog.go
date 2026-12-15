@@ -17,7 +17,7 @@ type dialog interface {
 	handle(m *Model, msg tea.KeyPressMsg) tea.Cmd
 	// title is set into the box's top edge.
 	title() string
-	render(width int, sym symbolSet) string
+	render(width, height int, sym symbolSet) string
 }
 
 // inlineDialog is a dialog drawn at the sidebar's foot without zooming.
@@ -64,7 +64,7 @@ func (m *Model) dialogView(under string) string {
 		return under
 	}
 	width := min(84, max(30, m.width-8))
-	box := m.frame(m.dialog.title(), m.dialog.render(width, m.sym), width)
+	box := m.frame(m.dialog.title(), m.dialog.render(width, m.height-2, m.sym), width)
 	x := max((m.width-lipgloss.Width(box))/2, 0)
 	y := max((m.height-lipgloss.Height(box))/2, 0)
 	// Float the dialog over the sidebar, faded so the dialog stands out.
@@ -82,7 +82,7 @@ func (m *Model) inlineView() string {
 		return ""
 	}
 	width := max(10, m.width-4)
-	return m.frame(m.dialog.title(), m.dialog.render(width, m.sym), width)
+	return m.frame(m.dialog.title(), m.dialog.render(width, m.height-2, m.sym), width)
 }
 
 // keyHints lays out keys as chips, each followed by what it does, from
@@ -104,7 +104,7 @@ func (ticketError) handle(m *Model, _ tea.KeyPressMsg) tea.Cmd {
 
 func (ticketError) title() string { return "Cannot open ticket" }
 
-func (e ticketError) render(width int, sym symbolSet) string {
+func (e ticketError) render(width, height int, sym symbolSet) string {
 	return errStyle.Width(width).Render(string(e)) + "\n\n" + keyHints(sym, "any", "close")
 }
 
@@ -196,6 +196,6 @@ func (d *filterDialog) paste(m *Model, text string) {
 	m.rebuild()
 }
 
-func (d *filterDialog) render(width int, sym symbolSet) string {
+func (d *filterDialog) render(width, height int, sym symbolSet) string {
 	return d.text.view(width, "Title or ID", true) + "\n" + keyHints(sym, "enter", "keep", "esc", "clear")
 }

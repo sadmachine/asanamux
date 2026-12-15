@@ -219,7 +219,7 @@ func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *markDialog) title() string { return "Mark " + d.key }
 
-func (d *markDialog) render(width int, sym symbolSet) string {
+func (d *markDialog) render(width, height int, sym symbolSet) string {
 	now := "Now " + d.status + "."
 	return muted.Render(now) + "\n\n" + keyHints(sym, "d", "done", "s", "skip", "c", "let asanamux decide", "esc", "cancel")
 }
