@@ -114,12 +114,15 @@ func (m *Model) groupCounts() map[workflow.Group]int {
 	return n
 }
 
-// counts names how many tickets need you, work, and are done, colored
-// with style (tc or tt).
+// counts shows queue totals, colored with style (tc or tt).
 func (m *Model) counts(style func(string, string) string) string {
 	n := m.groupCounts()
+	waiting := ""
+	if n[workflow.Waiting] > 0 {
+		waiting = style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.waiting, n[workflow.Waiting])) + " "
+	}
 	return style("fg=yellow", fmt.Sprintf("%s %d", m.sym.states["waiting"], n[workflow.NeedsYou])) + " " +
-		style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.states["working"], n[workflow.Working])) + " " +
+		style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.states["working"], n[workflow.Working])) + " " + waiting +
 		style("fg=green", fmt.Sprintf("%s %d", m.sym.done, n[workflow.DoneGroup]))
 }
 
@@ -193,6 +196,12 @@ func (m *Model) hints() [][2]string {
 	}
 	r, ok := m.selected()
 	switch {
+	case m.onWaitingHeader():
+		if m.waitingOpen {
+			add("show", "collapse")
+		} else {
+			add("show", "expand")
+		}
 	case !ok:
 		add("reload", "reload")
 	case r.Kind == CommitRow:

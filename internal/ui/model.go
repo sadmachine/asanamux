@@ -64,12 +64,13 @@ type Model struct {
 	status   string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
-	refreshErr string
-	lastSlow   time.Time
-	width      int
-	height     int
-	dialog     dialog
-	zoomed     bool // the open dialog zoomed the sidebar
+	refreshErr  string
+	lastSlow    time.Time
+	width       int
+	height      int
+	dialog      dialog
+	zoomed      bool // the open dialog zoomed the sidebar
+	waitingOpen bool // show tickets under the Waiting header
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a
@@ -173,7 +174,7 @@ func (m *Model) rebuild() {
 	if old < len(m.rows) {
 		cur = m.rows[old]
 	}
-	m.rows = BuildRows(m.matching(), m.views, m.expanded, m.repos)
+	m.rows = buildRows(m.matching(), m.views, m.expanded, m.repos, m.waitingOpen)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
@@ -206,7 +207,7 @@ func (m *Model) matching() []state.Ticket {
 	return out
 }
 
-// move steps the cursor one row up (-1) or down (1), skipping group
+// move steps the cursor one row up (-1) or down (1), skipping static
 // headers; 0 moves it off a header onto the nearest row.
 func (m *Model) move(delta int) {
 	ok := func(i int) bool { return i >= 0 && i < len(m.rows) && selectable(m.rows[i]) }
@@ -354,8 +355,12 @@ func (m *Model) key(k string) tea.Cmd {
 		m.move(1)
 		return nil
 	case "left", "h", "right", "l":
-		if r, ok := m.selected(); ok {
-			m.expanded[r.TicketID] = k == "right" || k == "l"
+		open := k == "right" || k == "l"
+		if m.onWaitingHeader() {
+			m.waitingOpen = open
+			m.rebuild()
+		} else if r, ok := m.selected(); ok {
+			m.expanded[r.TicketID] = open
 			m.rebuild()
 		}
 		return nil
@@ -373,7 +378,10 @@ func (m *Model) key(k string) tea.Cmd {
 	case "filter":
 		m.openDialog(&filterDialog{text: textField{value: []rune(m.filter)}})
 	case "show":
-		if r, ok := m.selected(); ok {
+		if m.onWaitingHeader() {
+			m.waitingOpen = !m.waitingOpen
+			m.rebuild()
+		} else if r, ok := m.selected(); ok {
 			return m.show(r)
 		}
 	case "ticket":
@@ -477,8 +485,13 @@ func (m *Model) openTicket(id string, comment bool) error {
 	}
 }
 
+func (m *Model) onWaitingHeader() bool {
+	return m.cursor < len(m.rows) && m.rows[m.cursor].waitingHeader()
+}
+
+// selected returns only rows that support ticket actions.
 func (m *Model) selected() (Row, bool) {
-	if m.cursor < len(m.rows) && selectable(m.rows[m.cursor]) {
+	if m.cursor < len(m.rows) && m.rows[m.cursor].TicketID != "" && selectable(m.rows[m.cursor]) {
 		return m.rows[m.cursor], true
 	}
 	return Row{}, false
