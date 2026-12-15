@@ -142,6 +142,14 @@ Print the merge request URL on the last line of `create` output. Every
 minute, asanamux matches those URLs against `pull_requests.commands`.
 Open, draft, and missing requests keep the step running.
 
+When Git rejects a ticket branch push with `non-fast-forward` or
+`fetch first`, asanamux fetches that branch from `origin`. It fast-forwards
+or creates a clean merge commit, then reruns `create` once. It never
+force-pushes. Keep custom commands safe to retry after a rejected push.
+Recovery requires a clean checkout of the ticket branch, a single remote
+named `origin` with matching fetch and push URLs, and Git 2.38+ for
+`merge-tree --write-tree`. Conflicts stop recovery before the merge.
+
 On a failed `mr` row, press `enter` for the target, failure details by
 repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for
 the last line. Press `n` to choose a target again, then `enter` to retry.
