@@ -338,7 +338,7 @@ func TestMRPartialFailureRetriesOnlyFailed(t *testing.T) {
 	e.run.Reply = func(orig func(cmdrun.Cmd) (cmdrun.Result, error)) func(cmdrun.Cmd) (cmdrun.Result, error) {
 		return func(c cmdrun.Cmd) (cmdrun.Result, error) {
 			if c.Argv[0] == "glab" && c.Dir == "/w/vendor/x" {
-				return cmdrun.Result{ExitCode: 1, Stderr: "403 Forbidden\ndetails"}, nil
+				return cmdrun.Result{ExitCode: 1, Stdout: "creating MR", Stderr: "403 Forbidden\n\x1b[31mdetails\x1b[0m https://user:secret@example.org/repo"}, nil
 			}
 			if c.Argv[0] == "glab" {
 				return cmdrun.Result{Stdout: "https://gitlab/site/1\n"}, nil
@@ -353,7 +353,24 @@ func TestMRPartialFailureRetriesOnlyFailed(t *testing.T) {
 	if got.Status != "failed" || got.Links["."] != "https://gitlab/site/1" || !strings.Contains(got.Detail, "vendor/x: 403 Forbidden") {
 		t.Fatalf("%+v", got)
 	}
-	_, _ = e.r.start(context.Background(), mrTicket(e), mrStep, "next")
+	for _, want := range []string{"vendor/x", "exit 1", "creating MR", "403 Forbidden\ndetails"} {
+		if !strings.Contains(got.MROutput, want) {
+			t.Fatalf("missing %q in %q", want, got.MROutput)
+		}
+	}
+	if got.MRTarget != "next" || strings.Contains(got.MROutput, "secret") || strings.Contains(got.MROutput, "\x1b") {
+		t.Fatalf("%+v", got)
+	}
+	tk := mrTicket(e)
+	e.run.Reply = func(cmdrun.Cmd) (cmdrun.Result, error) {
+		return cmdrun.Result{Stdout: "https://gitlab/vendor/x/2"}, nil
+	}
+	if _, err := e.r.start(context.Background(), tk, mrStep, "next"); err != nil {
+		t.Fatal(err)
+	}
+	if retry := e.step(t, "mr"); retry.MROutput != "" || retry.MRTarget != "" || len(retry.Links) != 2 {
+		t.Fatalf("%+v", retry)
+	}
 	n := 0
 	for _, c := range e.calls("glab") {
 		if c.Dir == "/w" {
@@ -476,5 +493,15 @@ func TestCheckExitStatusAndRetry(t *testing.T) {
 	start()
 	if got := e.step(t, "ready"); got.Status != state.StatusDone || got.Detail != "" {
 		t.Fatalf("exit 0: %+v", got)
+	}
+}
+
+func TestMRFailureAfterGitDestination(t *testing.T) {
+	e := setup(t)
+	e.replies["glab"] = cmdrun.Result{ExitCode: 1, Stderr: "To gitlab.example:team/repo.git\n ! [rejected] fix/42 (non-fast-forward)\nerror: failed to push some refs"}
+	_, err := e.r.start(context.Background(), mrTicket(e), mrStep, "next")
+	got := e.step(t, "mr")
+	if err == nil || !strings.Contains(got.Detail, "[rejected]") || !strings.Contains(got.MROutput, "error: failed to push") {
+		t.Fatalf("%+v", got)
 	}
 }

@@ -142,6 +142,17 @@ Print the merge request URL on the last line of `create` output. Every
 minute, asanamux matches those URLs against `pull_requests.commands`.
 Open, draft, and missing requests keep the step running.
 
+On a failed `mr` row, press `enter` for the target, failure details by
+repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for
+the last line. Press `n` to choose a target again, then `enter` to retry.
+The previous target is preselected when available. Repos with saved MR
+links are skipped. Check for an existing MR before retrying if the
+command failed after creating one.
+
+Failed attempts save up to the last 8 KiB each of stdout and stderr per
+repo in local ticket state. Keep secrets out of `create` output. Older
+failures show only the previously saved summary.
+
 A `check` step runs without a pane or agent. It has a one-minute timeout.
 Press `n` to retry a failed check. Use an executable or explicitly invoke
 a shell. For example, to wait for two branch tips to have identical trees

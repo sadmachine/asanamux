@@ -196,6 +196,8 @@ func (s *Summary) stepNote(t *state.Ticket, sv workflow.StepView) string {
 			return "running · " + age(m.deps.Now().Sub(at))
 		}
 		return "running"
+	case sv.Type == config.StepMR && sv.Status == workflow.Failed:
+		return m.keys("show") + " details"
 	case sv.Detail != "":
 		return sv.Detail
 	case sv.Type == config.StepReview && sv.Status != workflow.Pending:
@@ -340,7 +342,11 @@ func (s *Summary) mergeCard(t *state.Ticket) string {
 	m := s.m
 	var lines []string
 	for _, key := range slices.Sorted(maps.Keys(t.Steps)) {
-		links := t.Steps[key].Links
+		step := t.Steps[key]
+		if sv, _, ok := m.stepView(t.ID, key); ok && sv.Type == config.StepMR && sv.Status == workflow.Failed {
+			lines = append(lines, errStyle.Render("Select "+key+" and press "+m.keys("show")+" for failure details."), step.Detail)
+		}
+		links := step.Links
 		for _, rel := range slices.Sorted(maps.Keys(links)) {
 			lines = append(lines, viewing.Render(cmp.Or(m.repoLabel(t, rel), rel))+" "+accent.UnsetBold().Render(links[rel]))
 		}
