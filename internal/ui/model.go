@@ -13,8 +13,6 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -59,6 +57,7 @@ type Model struct {
 	cursor   int
 	offset   int // first row drawn
 	expanded map[string]bool
+	filter   string            // shows only tickets whose title or ID holds it
 	shown    string            // pane in the work slot
 	summary  map[string]string // ticket ID -> parked summary pane
 	hunk     map[string]hunkPane
@@ -70,6 +69,7 @@ type Model struct {
 	width      int
 	height     int
 	dialog     dialog
+	zoomed     bool // the open dialog zoomed the sidebar
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a
@@ -80,6 +80,13 @@ type Model struct {
 	tickGen                  int
 	// reloading asks the caller to start a fresh sidebar once this one quits.
 	reloading bool
+	// spin is the working glyphs' animation frame; spinning while its timer runs.
+	spin     int
+	spinning bool
+	// selBg is the selected row's background, for a dark or light terminal.
+	selBg string
+	// chrome is the tmux status line and pane titles last set.
+	chrome chrome
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -90,13 +97,18 @@ type tickMsg struct{ gen int }
 
 type workPaneMsg struct{ pane string }
 
+type spinMsg struct{}
+
+// spinEvery is how often working glyphs move.
+const spinEvery = 150 * time.Millisecond
+
 // New returns a sidebar model; Init starts its refresh loop.
 func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
 	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
-		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40}
+		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40, selBg: selDark}
 }
 
 // Init finds the work pane and starts refreshing.
@@ -111,7 +123,7 @@ func (m *Model) Init() tea.Cmd {
 		}
 		return workPaneMsg{}
 	}
-	return tea.Batch(findWork, m.refresh())
+	return tea.Batch(findWork, m.refresh(), tea.RequestBackgroundColor)
 }
 
 // refresh reads a snapshot in the background; while one runs, it queues
@@ -152,20 +164,46 @@ func (m *Model) evaluate() {
 	m.rebuild()
 }
 
+// rebuild lays the rows out again, keeping the cursor on the same row, else
+// on its ticket (a collapsed ticket's step), else at the same place (an
+// archived ticket's neighbor).
 func (m *Model) rebuild() {
 	var cur Row
-	if m.cursor < len(m.rows) {
-		cur = m.rows[m.cursor]
+	old := m.cursor
+	if old < len(m.rows) {
+		cur = m.rows[old]
 	}
-	m.rows = BuildRows(m.st.Tickets, m.views, m.expanded, m.repos)
-	m.cursor = 0
+	m.rows = BuildRows(m.matching(), m.views, m.expanded, m.repos)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
 			return
 		}
 	}
+	for i, r := range m.rows {
+		if cur.TicketID != "" && r.Kind == TicketRow && r.TicketID == cur.TicketID {
+			m.cursor = i
+			return
+		}
+	}
+	m.cursor = max(0, min(old, len(m.rows)-1))
 	m.move(0)
+}
+
+// matching lists the tickets the filter lets through, all of them when it
+// is empty. It matches the title or ID, ignoring case.
+func (m *Model) matching() []state.Ticket {
+	if m.filter == "" {
+		return m.st.Tickets
+	}
+	f := strings.ToLower(m.filter)
+	var out []state.Ticket
+	for _, t := range m.st.Tickets {
+		if strings.Contains(strings.ToLower(t.Title), f) || strings.Contains(strings.ToLower(t.ID), f) {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 // move steps the cursor one row up (-1) or down (1), skipping group
@@ -195,8 +233,15 @@ func (m *Model) move(delta int) {
 	}
 }
 
-// Update handles keys, refresh results, and the refresh timer.
+// Update handles keys, refresh results, and the refresh timer, then brings
+// the tmux status line and pane titles up to date.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := m.update(msg)
+	m.syncChrome()
+	return model, cmd
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
@@ -204,10 +249,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.pane != "" {
 			m.shown = msg.pane
 		}
+	case tea.BackgroundColorMsg:
+		if !msg.IsDark() {
+			m.selBg = selLight
+		}
+	case spinMsg:
+		m.spin++
+		m.spinning = false
+		return m, m.animate()
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
-		poll := m.pollSteps(msg.slow)
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate())
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -244,6 +297,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.archived(msg)
 	case chatStartedMsg:
 		return m, m.chatStarted(msg)
+	case tea.PasteMsg:
+		if p, ok := m.dialog.(paster); ok {
+			p.paste(m, msg.Content)
+		}
 	case tea.KeyPressMsg:
 		if m.dialog != nil {
 			return m, m.dialog.handle(m, msg)
@@ -251,6 +308,31 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg.String())
 	}
 	return m, nil
+}
+
+// animate keeps the working glyphs moving while anything works.
+func (m *Model) animate() tea.Cmd {
+	if m.spinning || !m.anyWorking() {
+		return nil
+	}
+	m.spinning = true
+	return tea.Tick(spinEvery, func(time.Time) tea.Msg { return spinMsg{} })
+}
+
+// anyWorking reports whether a shown ticket has a working agent or a running
+// step.
+func (m *Model) anyWorking() bool {
+	for _, t := range m.st.Tickets {
+		if !t.Archived && m.views[t.ID].Group == workflow.Working {
+			return true
+		}
+	}
+	for _, a := range m.agents {
+		if a.State == agentsrc.Working {
+			return true
+		}
+	}
+	return false
 }
 
 // action returns the configured action bound to key.
@@ -282,6 +364,14 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	m.status = ""
 	switch m.action(k) {
+	case "top":
+		m.cursor = 0
+		m.move(0)
+	case "bottom":
+		m.cursor = max(0, len(m.rows)-1)
+		m.move(0)
+	case "filter":
+		m.openDialog(&filterDialog{text: textField{value: []rune(m.filter)}})
 	case "show":
 		if r, ok := m.selected(); ok {
 			return m.show(r)
@@ -300,11 +390,12 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.reviewKey(m.action(k))
 	case "next":
 		if r, ok := m.selected(); ok {
-			return m.nextStep(r.TicketID)
+			return m.nextStep(r)
 		}
 	case "mark":
 		if r, ok := m.selected(); ok && r.Kind == StepRow {
-			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey})
+			sv, _, _ := m.stepView(r.TicketID, r.StepKey)
+			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey, status: string(sv.Status)})
 		}
 	case "dismiss":
 		if r, ok := m.selected(); ok {
@@ -377,7 +468,11 @@ func (m *Model) openTicket(id string, comment bool) error {
 		if comment {
 			argv = append(argv, "--comment")
 		}
-		_, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
+		pane, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
+		if err == nil {
+			title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
+			_ = m.deps.Tmux.SetOptions(bgctx(), tmux.Option{Flags: "-p", Target: pane, Name: titleOption, Value: title})
+		}
 		return err
 	}
 }
@@ -414,7 +509,7 @@ func (m *Model) alive(pane string) bool {
 }
 
 // show swaps the row's pane into the work slot and focuses it: a live chat's
-// own pane, else the ticket's summary pane. A commit opens in Hunk, and a
+// own pane, else the ticket's summary pane, which keeps focus here. A commit opens in Hunk, and a
 // stopped chat that can resume is resumed.
 func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
@@ -432,6 +527,11 @@ func (m *Model) show(r Row) tea.Cmd {
 			return cmd
 		}
 	}
+	if r.Kind == TicketRow {
+		if id := m.attention(t).chat; id != "" {
+			r = Row{Kind: ChatRow, TicketID: t.ID, ChatID: id}
+		}
+	}
 	if r.Kind == ChatRow {
 		if c := m.chat(t, r.ChatID); c != nil {
 			if m.alive(c.Pane) {
@@ -442,8 +542,9 @@ func (m *Model) show(r Row) tea.Cmd {
 			}
 		}
 	}
+	// The summary takes no keys, so focus stays here, where its keys work.
 	if target := m.summaryPane(t.ID); target != "" {
-		m.showFocused(target)
+		m.display(target)
 	}
 	return nil
 }
@@ -524,199 +625,4 @@ func (m *Model) display(pane string) {
 			delete(m.summary, id)
 		}
 	}
-}
-
-// View renders the sidebar, with the open dialog floating over it.
-func (m *Model) View() tea.View {
-	body := m.sidebarView()
-	if m.dialog != nil {
-		body = m.dialogView(body)
-	}
-	v := tea.NewView(body)
-	v.AltScreen = true
-	return v
-}
-
-func (m *Model) sidebarView() string {
-	var b strings.Builder
-	active := 0
-	for _, t := range m.st.Tickets {
-		if !t.Archived {
-			active++
-		}
-	}
-	head := accent.Render(" asanamux")
-	count := fmt.Sprintf("%d active", active)
-	if len(count) > m.width-11 {
-		count = "" // a narrow pane keeps just the name
-	}
-	b.WriteString(head + muted.Render(fmt.Sprintf("%*s", max(0, m.width-10), count)) + "\n\n")
-	lines := make([]string, 0, len(m.rows))
-	for i, r := range m.rows {
-		line := truncate(m.renderRow(r), m.width)
-		if i == m.cursor && selectable(r) {
-			line = selected.Render(pad(stripTo(line, m.width), m.width))
-		}
-		lines = append(lines, line)
-	}
-	room := max(1, m.height-3)
-	start := m.scroll(room)
-	shown := make([]string, room)
-	copy(shown, lines[start:min(len(lines), start+room)])
-	b.WriteString(strings.Join(shown, "\n"))
-	names := rowFooter
-	if r, ok := m.selected(); ok && r.Kind == CommitRow {
-		names = commitFooter
-	}
-	foot := muted.Render(truncate(m.footer(names), m.width))
-	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
-		foot = warn.Render(" " + truncate(msg, m.width-1))
-	}
-	b.WriteString("\n" + foot)
-	return b.String()
-}
-
-// scroll returns the first row to draw. The view moves only when the cursor
-// leaves it, keeps a group header above the cursor in sight, and leaves no
-// blank rows below the list.
-func (m *Model) scroll(room int) int {
-	top := m.cursor
-	if top > 0 && top < len(m.rows) && m.rows[top-1].Kind == GroupHeader {
-		top--
-	}
-	m.offset = min(m.offset, top)
-	m.offset = max(m.offset, m.cursor-room+1, 0)
-	m.offset = max(0, min(m.offset, len(m.rows)-room))
-	return m.offset
-}
-
-func (m *Model) renderRow(r Row) string {
-	switch r.Kind {
-	case GroupHeader:
-		style := map[string]func(...string) string{"needs you": warn.Render, "working": working.Render, "done": okStyle.Render}[r.Text]
-		text := fmt.Sprintf("%s %d", r.Text, r.Count)
-		return style(" " + strings.Repeat(m.sym.rule, 2) + " " + text + " " + strings.Repeat(m.sym.rule, max(0, m.width-len(text)-6)))
-	case TicketRow:
-		t := m.ticket(r.TicketID)
-		arrow := m.sym.expanded
-		if open, ok := m.expanded[r.TicketID]; ok && !open || !ok && m.views[r.TicketID].Group == workflow.DoneGroup {
-			arrow = m.sym.collapsed
-		}
-		badge, style := "", muted.Render
-		v := m.views[r.TicketID]
-		switch {
-		case t.Draft:
-			badge, style = m.sym.draft+" draft", viewing.Render
-		case len(v.Reasons) > 0:
-			badge, style = "! "+v.Reasons[0], errStyle.Render
-		case len(v.Labels) > 0:
-			badge = strings.Join(v.Labels, " + ")
-		}
-		// The title leads and the ID sits at the right edge, whole when the
-		// row has room for it. The badge says why the ticket is here, so it
-		// keeps its room and the title takes what is left, down to a few cells.
-		prefix := " " + arrow + " "
-		id := " " + t.ID
-		need := lipgloss.Width(prefix + t.Title + id)
-		if badge != "" {
-			need += 1 + lipgloss.Width(badge)
-		}
-		if need > m.width {
-			id = " " + shortID(t.ID)
-		}
-		room := m.width - lipgloss.Width(prefix+id)
-		if badge = truncate(badge, room-min(6, lipgloss.Width(t.Title))-1); badge != "" {
-			badge = " " + badge
-		}
-		title := truncate(t.Title, room-lipgloss.Width(badge))
-		gap := strings.Repeat(" ", max(0, room-lipgloss.Width(title+badge)))
-		return " " + muted.Render(arrow) + " " + title + style(badge) + gap + muted.Render(id)
-	case ChatsHeader:
-		return "       " + muted.Render("chats")
-	case ChatRow:
-		t := m.ticket(r.TicketID)
-		c := m.chat(t, r.ChatID)
-		marker, text, style := m.chatStatus(*c)
-		label := c.Kind
-		if r.Nested {
-			label = c.Provider
-		} else if c.Provider != "" {
-			label += " · " + c.Provider
-		}
-		label = fmt.Sprintf("%-7s ", label)
-		return "       " + style(marker) + " " + label + style(truncate(text, m.width-8-lipgloss.Width(marker+label)))
-	case CommitRow:
-		return m.renderCommit(r)
-	case StepRow:
-		for _, s := range m.views[r.TicketID].Steps {
-			if s.Key == r.StepKey {
-				return m.renderStep(s)
-			}
-		}
-	}
-	return ""
-}
-
-func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
-	if !m.alive(c.Pane) {
-		if m.resumable(c) {
-			return m.sym.states["stopped"], "stopped · resumable", warn.Render
-		}
-		return m.sym.states["stopped"], "ended", muted.Render
-	}
-	switch s := m.agents[c.ID].State; s {
-	case agentsrc.Working:
-		return m.sym.states[s], s, working.Render
-	case agentsrc.Waiting, agentsrc.Idle, agentsrc.Completed:
-		return m.sym.states[s], s, warn.Render
-	}
-	return m.sym.states["unknown"], "running", muted.Render
-}
-
-func (m *Model) renderStep(s workflow.StepView) string {
-	marker, style := m.sym.open, muted.Render
-	switch s.Status {
-	case workflow.Done:
-		marker, style = m.sym.done, okStyle.Render
-	case workflow.Available:
-		style = func(v ...string) string { return strings.Join(v, "") }
-	case workflow.Running:
-		marker, style = m.sym.running, working.Render
-	case workflow.Failed:
-		marker, style = m.sym.failed, errStyle.Render
-	case workflow.Skipped:
-		marker = m.sym.skipped
-	}
-	text := s.Key
-	if s.Detail != "" {
-		text += "  " + s.Detail
-	}
-	return "     " + style(marker+" "+text)
-}
-
-// shortID keeps the ends of a long ticket ID, such as a 16-digit Asana GID,
-// which is enough to tell tickets apart in a narrow sidebar.
-func shortID(id string) string {
-	r := []rune(id)
-	if len(r) <= 7 {
-		return id
-	}
-	return string(r[:3]) + "…" + string(r[len(r)-3:])
-}
-
-// truncate cuts s to n cells, ending it with … when cut.
-func truncate(s string, n int) string {
-	return ansi.Truncate(s, max(0, n), "…")
-}
-
-// stripTo removes styling so a selected row renders in one style.
-func stripTo(s string, n int) string {
-	return truncate(ansi.Strip(s), n)
-}
-
-func pad(s string, n int) string {
-	if l := lipgloss.Width(s); l < n {
-		return s + strings.Repeat(" ", n-l)
-	}
-	return s
 }

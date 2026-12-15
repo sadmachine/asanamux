@@ -55,40 +55,62 @@ the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
 the work pane, so nothing restarts when you switch tickets.
 
+asanamux styles its own session: each pane's top border names what it
+shows, such as `3141 Fix nav overflow › fix › claude working`, and the
+status line shows the mode, where the cursor is, how many tickets need
+you, and the keys for the selected row. Press `M-s` (`sidebar.focus_key`)
+in any asanamux pane to return to the sidebar; in other sessions the key
+passes through.
+
+A ticket with nothing of its own to show opens its summary card: its
+steps left to right, what to do next and the sidebar key for it, and
+cards for its repos, commits and their review, handoff note, chats, merge
+requests, and ticket details. With no ticket selected, the work pane
+welcomes you with a check of the tools asanamux runs.
+
 After `go install` or a config edit, press `R` to reload. The sidebar
 checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
-The sidebar groups tickets into **needs you** (an agent waiting, a step
-ready or failed, a draft waiting, or done but unpushed), **working**, and
-**done**. An expanded ticket lists its steps as a checklist; each chat sits
-under the step named after its kind, and other chats follow under `chats`.
+The sidebar groups tickets into **Needs you** (an agent waiting, a step
+ready or failed, a draft waiting, or done but unpushed), **Working**, and
+**Done**. Each ticket that is not done takes two lines: its title and the
+last four digits of its ID, then a bar with one cell per step and why the
+ticket is where it is, such as `claude idle` or `comment draft ready`,
+with the key that answers it. An expanded ticket lists its steps as a
+tree; each chat sits under the step named after its kind, other chats
+follow under `chats`, and an open review lists its commits, the next one
+to read marked.
 
 | Key | Action |
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
-| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, a step's newest chat, or the ticket summary; runs a ready step; resumes a stopped chat |
+| `g` / `G` | first or last row |
+| `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
+| `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
 | `T` | open the selected row's ticket beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
-| `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch) |
-| `n` | run the ticket's next ready step |
+| `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
+| `n` | run the selected step when it is ready, else the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
-| `N` | paste a review note about what Hunk shows into the fix chat, without sending it |
+| `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
 | `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
-| `?` | list every key |
+| `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
-Change keys in `[keys]`, by action name: `show`, `ticket`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
-`cleanup`, `archive`, `reload`, `help`, `quit`. The footer and the `?` list show
-the keys you set. Each key serves one action, and the arrows, `h`, `j`,
+`cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
+the keys you set. Each key serves one action; a key you gave another
+action before `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
+that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
 ## Workflow
@@ -143,6 +165,7 @@ element, and a leading `~/` becomes your home directory.
 | `cleanup.interval`, `cleanup.merged_into` | how often to look for merged worktrees, and the ref they must be merged into |
 | `symbols` | `nerd` (needs a [Nerd Font](https://www.nerdfonts.com)), `unicode`, or `ascii` glyphs, as in asanamate; default `unicode` on a UTF-8 locale, else `ascii` |
 | `sidebar.width` | sidebar columns (default 36) |
+| `sidebar.focus_key` | tmux key that returns to the sidebar from any asanamux pane (default `M-s`; `""` binds none) |
 | `keys.<action>` | keys for an action |
 | `[[profiles]]` | `name`, `match`, `base`, `repos`, `env`, `prompt`, `labels`, `options`, `steps` |
 

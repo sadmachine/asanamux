@@ -46,6 +46,9 @@ type Config struct {
 	} `toml:"cleanup"`
 	Sidebar struct {
 		Width int `toml:"width"`
+		// FocusKey is the tmux key that moves focus back to the sidebar from
+		// any pane of the asanamux session; empty binds none.
+		FocusKey string `toml:"focus_key"`
 	} `toml:"sidebar"`
 	Keys     map[string][]string `toml:"keys"`
 	Profiles []Profile           `toml:"profiles"`
@@ -134,7 +137,13 @@ var DefaultKeys = map[string][]string{
 	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"},
 	"dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
+	"top": {"g"}, "bottom": {"G"}, "filter": {"/"},
 }
+
+// lateActions were added after configs were written against the others.
+// Their default keys give way to a key the config gives another action, so
+// those configs keep loading.
+var lateActions = []string{"ticket", "top", "bottom", "filter"}
 
 // NavKeys move, expand, and quit in the sidebar. They are handled before
 // actions (ui.Model.key), so no action may use them.
@@ -165,6 +174,7 @@ func Default() Config {
 	c.Cleanup.Interval = Duration{time.Hour}
 	c.Cleanup.MergedInto = "origin/HEAD"
 	c.Sidebar.Width = 36
+	c.Sidebar.FocusKey = "M-s"
 	c.Profiles = []Profile{defaultProfile()}
 	c.Keys = map[string][]string{}
 	for k, v := range DefaultKeys {
@@ -240,10 +250,19 @@ func Load(path string) (Config, error) {
 			return c, fmt.Errorf("%s: keys.%s: unknown action", path, action)
 		}
 		keys[action] = v
-		// Preserve shortcuts configured before the ticket reader was added.
-		if _, set := c.Keys["ticket"]; !set && slices.Contains(v, "T") {
-			keys["ticket"] = nil
+	}
+	for _, late := range lateActions {
+		if _, set := c.Keys[late]; set {
+			continue
 		}
+		keys[late] = slices.DeleteFunc(slices.Clone(keys[late]), func(k string) bool {
+			for action, v := range c.Keys {
+				if action != late && slices.Contains(v, k) {
+					return true
+				}
+			}
+			return false
+		})
 	}
 	c.Keys = keys
 	if err := c.sharedKey(); err != nil {

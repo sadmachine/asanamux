@@ -22,7 +22,7 @@ func TestMRDialogDefaultFirst(t *testing.T) {
 		{Path: "/w/site/vendor/imarc/cpa-tech", Rel: "vendor/imarc/cpa-tech", Commits: []gitfacts.Commit{{SHA: "b"}}}}}
 	m.evaluate()
 	selectRow(t, m, StepRow, "mr")
-	press(m, "enter")
+	press(m, "n")
 	d, ok := m.dialog.(*mrDialog)
 	if !ok {
 		t.Fatalf("dialog %T, status %q", m.dialog, m.status)

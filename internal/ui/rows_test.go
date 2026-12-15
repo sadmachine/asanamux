@@ -55,7 +55,7 @@ func TestBuildRowsGroupsAndOrder(t *testing.T) {
 		"4": {Group: workflow.NeedsYou},
 	}
 	got := describe(BuildRows(tickets, views, nil, nil))
-	want := "#needs you T3 Sfix Sreview #working T1 Sfix L Cc1 #done T2"
+	want := "#Needs you T3 Sfix Sreview #Working T1 Sfix L Cc1 #Done T2"
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
@@ -65,7 +65,7 @@ func TestBuildRowsCollapsed(t *testing.T) {
 	tickets := []state.Ticket{{ID: "1", Chats: []state.Chat{{ID: "c1"}}}, {ID: "2"}}
 	views := map[string]workflow.View{"1": {Group: workflow.Working, Steps: stepViews("fix")}, "2": {Group: workflow.DoneGroup, Steps: stepViews("fix")}}
 	got := describe(BuildRows(tickets, views, map[string]bool{"1": false, "2": true}, nil))
-	if got != "#working T1 #done T2 Sfix" {
+	if got != "#Working T1 #Done T2 Sfix" {
 		t.Fatal(got)
 	}
 }
@@ -73,7 +73,7 @@ func TestBuildRowsCollapsed(t *testing.T) {
 func TestBuildRowsHidesHiddenSteps(t *testing.T) {
 	v := workflow.View{Group: workflow.NeedsYou, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Hidden: true}}}
 	got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": v}, nil, nil))
-	if got != "#needs you T1 Sfix" {
+	if got != "#Needs you T1 Sfix" {
 		t.Fatal(got)
 	}
 }
@@ -82,7 +82,7 @@ func TestBuildRowsNestsChatsUnderMatchingStep(t *testing.T) {
 	chats := []state.Chat{{ID: "c1", Kind: "fix"}, {ID: "c2", Kind: "explore"}, {ID: "c3", Kind: "fix"}, {ID: "c4", Kind: "review"}}
 	v := workflow.View{Group: workflow.Working, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Hidden: true}}}
 	got := describe(BuildRows([]state.Ticket{{ID: "1", Chats: chats}}, map[string]workflow.View{"1": v}, nil, nil))
-	if want := "#working T1 Sfix >Cc1 >Cc3 L Cc2 Cc4"; got != want {
+	if want := "#Working T1 Sfix >Cc1 >Cc3 L Cc2 Cc4"; got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
 }
@@ -99,7 +99,7 @@ func TestBuildRowsCountsGroups(t *testing.T) {
 			counts[r.Text] = r.Count
 		}
 	}
-	if counts["needs you"] != 2 || counts["working"] != 1 {
+	if counts["Needs you"] != 2 || counts["Working"] != 1 {
 		t.Fatalf("%v", counts)
 	}
 }

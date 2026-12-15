@@ -109,12 +109,34 @@ func TestStepsRenderAsChecklistWithChatsNested(t *testing.T) {
 	m, _ := chatStepModel(t, state.Chat{ID: "c1", Kind: "fix", Provider: "claude", Pane: "%8"}, state.Chat{ID: "c2", Kind: "explore", Provider: "codex", Pane: "%9"})
 	m.width = 60
 	view := regexp.MustCompile("\x1b\\[[0-9;]*m").ReplaceAllString(m.View().Content, "")
-	for _, want := range []string{"[ ] fix", "(?) claude", "chats", "(?) explore · codex"} {
+	for _, want := range []string{"> fix", "? claude running", "chats", "? explore · codex"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("missing %q in view:\n%s", want, view)
 		}
 	}
-	if strings.Contains(view, "(?) fix") {
+	if strings.Contains(view, "fix · claude") {
 		t.Fatalf("nested chat repeats its kind:\n%s", view)
+	}
+}
+
+// Enter on a ready step shows it without running it; n on that row runs it.
+func TestEnterShowsReadyStepAndNRunsIt(t *testing.T) {
+	m, ft := stepModel(t, map[string]state.StepState{"fix": {Status: "done"}})
+	selectRow(t, m, StepRow, "lint")
+	press(m, "enter")
+	runs := func() (n int) {
+		for _, c := range ft.called("tmux respawn-pane") {
+			if strings.HasSuffix(c, " lint") {
+				n++
+			}
+		}
+		return n
+	}
+	if runs() != 0 {
+		t.Fatal("enter ran the step")
+	}
+	pressRun(m, "n")
+	if runs() != 1 {
+		t.Fatalf("n did not run lint: %v", ft.called("tmux respawn-pane"))
 	}
 }

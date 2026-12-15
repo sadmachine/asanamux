@@ -48,9 +48,13 @@ func (d *mrDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (d *mrDialog) title() string {
+	return "Open merge requests · " + strings.TrimPrefix(shortID(d.ticketID), "·")
+}
+
 func (d *mrDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
-	b.WriteString(accent.Render("Open merge requests · "+d.ticketID) + "\n\n  Target branch\n")
+	b.WriteString("  Target branch\n")
 	for i, t := range d.targets {
 		line := "    " + t
 		if i == d.pick {
@@ -65,6 +69,6 @@ func (d *mrDialog) render(width int, sym symbolSet) string {
 	for _, name := range d.repos {
 		fmt.Fprintf(&b, "    %-12s %s\n", truncate(name, 12), truncate(d.branch+" → "+d.target(), width-18))
 	}
-	b.WriteString("\n" + muted.Render("enter open  ↑↓ choose  esc cancel"))
+	b.WriteString("\n" + keyHints(sym, "enter", "open", "↑↓", "choose", "esc", "cancel"))
 	return b.String()
 }

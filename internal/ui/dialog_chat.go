@@ -1,37 +1,51 @@
 package ui
 
 import (
-	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/chat"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
 // chatDialog asks how to start a chat: kind, agent, extra context, the
 // handoff note, and the profile's start options.
 type chatDialog struct {
-	ticketID  string
-	title     string
-	kinds     []string
-	kind      int
-	providers []string
-	provider  int
-	extra     textField
-	handoff   *bool // nil when the ticket has no handoff note
-	options   []config.Option
-	values    map[string]bool
-	focus     int
+	ticketID, heading string
+	branch, repo      string
+	profile           config.Profile
+	kinds             []string
+	kind              int
+	providers         []string
+	provider          int
+	last              string // the provider the last chat used
+	extra             textField
+	handoff           *bool  // nil when the ticket has no handoff note
+	handoffInfo       string // the note's length and age
+	options           []config.Option
+	values            map[string]bool
+	focus             int
 }
 
-func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, last string, handoffExists bool) *chatDialog {
-	d := &chatDialog{ticketID: t.ID, title: t.ID + " " + t.Title, kinds: []string{state.KindFix, state.KindExplore},
-		options: p.Options, values: map[string]bool{}}
+// handoffNote describes a ticket's handoff note, if it has one.
+type handoffNote struct {
+	exists bool
+	info   string // such as "3 lines · 1h ago"
+}
+
+func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, last string, note handoffNote) *chatDialog {
+	d := &chatDialog{ticketID: t.ID, heading: "New chat · " + strings.TrimPrefix(shortID(t.ID), "·") + " " + t.Title,
+		branch: t.Branch, repo: filepath.Base(t.Repo), profile: p, last: last,
+		kinds: []string{state.KindFix, state.KindExplore}, extra: textField{multiline: true},
+		options: p.Options, values: map[string]bool{}, handoffInfo: note.info}
 	for name := range providers {
 		d.providers = append(d.providers, name)
 	}
@@ -39,7 +53,7 @@ func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config
 	if i := slices.Index(d.providers, last); i >= 0 {
 		d.provider = i
 	}
-	if handoffExists {
+	if note.exists {
 		d.handoff = new(bool)
 	}
 	for _, o := range p.Options {
@@ -117,36 +131,112 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+// paste adds pasted text to the extra context, whichever field has focus.
+func (d *chatDialog) paste(_ *Model, text string) { d.extra.paste(text) }
+
+func (d *chatDialog) title() string { return d.heading }
+
+// kindHelp says where a chat of the selected kind works.
+func (d *chatDialog) kindHelp() string {
+	if d.kinds[d.kind] == state.KindExplore {
+		return "Works in " + d.repo + " on no branch, for questions and investigation."
+	}
+	if d.branch == "" {
+		return "Works in the ticket worktree; its commits feed review."
+	}
+	return "Works in the ticket worktree on " + d.branch + "; its commits feed review."
+}
+
+// promptParts names what the chat's prompt is built from.
+func (d *chatDialog) promptParts() string {
+	parts := []string{"ticket"}
+	if d.profile.Prompt != "" {
+		parts = append(parts, d.profile.Name+" profile")
+	}
+	kind := d.kinds[d.kind]
+	for _, s := range d.profile.Steps {
+		if s.Type == config.StepChat && s.Key() == kind && s.Prompt != "" {
+			parts = append(parts, kind+" step")
+		}
+	}
+	if d.handoff != nil && *d.handoff {
+		parts = append(parts, "handoff")
+	}
+	for _, o := range d.options {
+		if d.values[o.ID] && o.Prompt != "" {
+			parts = append(parts, o.Label)
+		}
+	}
+	if len(d.extra.value) > 0 {
+		parts = append(parts, "extra context")
+	}
+	return strings.Join(parts, " + ")
+}
+
+// segments draws choices side by side, the chosen one filled.
+func segments(choices []string, on int) string {
+	var out []string
+	for i, c := range choices {
+		if i == on {
+			out = append(out, lipgloss.NewStyle().Background(lipgloss.Color("4")).Foreground(lipgloss.Color("0")).Bold(true).Render(" "+c+" "))
+		} else {
+			out = append(out, muted.Render(" "+c+" "))
+		}
+	}
+	return strings.Join(out, "")
+}
+
 func (d *chatDialog) render(width int, sym symbolSet) string {
 	var b strings.Builder
-	b.WriteString(accent.Render("New chat · "+truncate(d.title, width-12)) + "\n\n")
 	focus := d.fields()[d.focus]
-	labelWidth := len("Include handoff")
-	for _, o := range d.options {
-		labelWidth = max(labelWidth, len([]rune(o.Label)))
-	}
-	labelWidth = min(labelWidth, width/2)
+	labelW := 15
+	valueW := max(10, width-labelW-2)
 	line := func(id, label, value string) {
-		cursor := "  "
+		mark, style := " ", muted
 		if id == focus {
-			cursor = accent.Render(sym.cursor + " ")
+			mark, style = accent.Render(sym.marker), accent
 		}
-		fmt.Fprintf(&b, "%s%-*s %s\n", cursor, labelWidth, truncate(label, labelWidth), value)
+		rows := strings.Split(value, "\n")
+		b.WriteString(mark + style.Render(pad(truncate(label, labelW-1), labelW)) + rows[0] + "\n")
+		for _, r := range rows[1:] {
+			b.WriteString(strings.Repeat(" ", labelW+1) + r + "\n")
+		}
 	}
+	help := func(text string) {
+		b.WriteString(muted.Render(lipgloss.NewStyle().PaddingLeft(labelW+1).Width(width).Render(text)) + "\n")
+	}
+	line("kind", "Kind", segments(d.kinds, d.kind))
+	help(d.kindHelp())
 	provider := muted.Render("none configured")
 	if len(d.providers) > 0 {
-		provider = "‹ " + d.providers[d.provider] + " ›"
+		provider = segments(d.providers, d.provider)
+		if d.providers[d.provider] == d.last {
+			provider += muted.Render("  last used")
+		}
 	}
-	line("kind", "Kind", "‹ "+d.kinds[d.kind]+" ›")
 	line("provider", "Agent", provider)
-	line("extra", "Extra context", d.extra.String()+muted.Render("▏"))
+	box := lipgloss.NewStyle().Border(sym.border).BorderForeground(lipgloss.Color("8"))
+	if focus == "extra" {
+		box = box.BorderForeground(lipgloss.Color("4"))
+	}
+	line("extra", "Extra context", box.Render(pad(d.extra.view(valueW-2, "Optional. Paste text, even several lines.", focus == "extra"), valueW-2)))
 	if d.handoff != nil {
-		line("handoff", "Include handoff", sym.check(*d.handoff))
+		info := ""
+		if d.handoffInfo != "" {
+			info = muted.Render(" · " + d.handoffInfo)
+		}
+		line("handoff", "Handoff", sym.check(*d.handoff)+" Include handoff note"+info)
 	}
-	for _, o := range d.options {
-		line("opt:"+o.ID, o.Label, sym.check(d.values[o.ID]))
+	for i, o := range d.options {
+		label := ""
+		if i == 0 {
+			label = "Options"
+		}
+		line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 	}
-	b.WriteString("\n" + muted.Render("enter start  tab next  space toggle  esc cancel"))
+	b.WriteString(border.Render(strings.Repeat(sym.rule, width)) + "\n")
+	b.WriteString(muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n")
+	b.WriteString(keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel"))
 	return b.String()
 }
 
@@ -164,12 +254,21 @@ func (m *Model) openChatDialog(id string) {
 	if t == nil {
 		return
 	}
-	exists := false
+	var note handoffNote
 	if f, err := chat.HandoffFile(m.deps.Store, id); err == nil {
-		_, statErr := os.Stat(f)
-		exists = statErr == nil
+		if info, err := os.Stat(f); err == nil {
+			note.exists = true
+			if data, err := os.ReadFile(f); err == nil {
+				n := strings.Count(strings.TrimRight(string(data), "\n"), "\n") + 1
+				when := "just now"
+				if d := m.deps.Now().Sub(info.ModTime()); d >= time.Minute {
+					when = age(d) + " ago"
+				}
+				note.info = workflow.Count(n, "line") + " · " + when
+			}
+		}
 	}
-	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st.LastProvider, exists))
+	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st.LastProvider, note))
 }
 
 func (m *Model) startChat(r chat.StartRequest) tea.Cmd {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,8 +16,9 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
 )
 
-// hunkPane is a ticket's Hunk window and the repo it is open on.
-type hunkPane struct{ pane, repo string }
+// hunkPane is a ticket's Hunk window, the repo it is open on, and the
+// commit it shows.
+type hunkPane struct{ pane, repo, sha string }
 
 func (m *Model) reviewKey(action string) tea.Cmd {
 	r, ok := m.selected()
@@ -33,7 +35,7 @@ func (m *Model) reviewKey(action string) tea.Cmd {
 	case "next_commit", "prev_commit":
 		m.stepCommit(r, action == "next_commit")
 	case "note":
-		m.openDialog(&noteDialog{ticketID: r.TicketID})
+		m.openNote(r.TicketID)
 	}
 	return nil
 }
@@ -76,7 +78,7 @@ func (m *Model) openCommit(ticketID, sha string) {
 		pane = p
 		m.panes[p] = paneAlive
 	}
-	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path}
+	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path, sha: sha}
 	m.display(pane)
 	// Close the Hunk window for the other repo only once it is off screen.
 	if hp.pane != "" && hp.pane != pane && hp.pane != m.shown {
@@ -230,28 +232,52 @@ func (m *Model) sendNote(ticketID, note string) {
 	}
 }
 
-func (m *Model) renderCommit(r Row) string {
-	repo, _ := m.commit(r.TicketID, r.SHA)
-	subject := ""
-	for _, c := range repo.Commits {
-		if c.SHA == r.SHA {
-			subject = c.Subject
+// openNote opens the note box at the sidebar's foot, naming the fix chat
+// it goes to and where Hunk is, once both exist.
+func (m *Model) openNote(ticketID string) {
+	hp := m.hunk[ticketID]
+	if !m.alive(hp.pane) {
+		m.status = "open a commit in Hunk first"
+		return
+	}
+	c, ok := m.latestFixChat(ticketID)
+	if !ok {
+		m.status = "no running fix chat"
+		return
+	}
+	target := c.Kind + " chat"
+	if c.Provider != "" {
+		target = c.Provider + " (" + c.Kind + ")"
+	}
+	d := &noteDialog{ticketID: ticketID, target: target}
+	if loc, err := (review.Hunk{Run: m.deps.Run}).Context(context.Background(), hp.pane); err == nil {
+		d.place = loc.File
+		if loc.Line > 0 {
+			d.place = fmt.Sprintf("%s:%d", loc.File, loc.Line)
 		}
 	}
-	mark := warn.Render(m.sym.open)
-	if t := m.ticket(r.TicketID); t != nil && slices.Contains(t.Reviewed, r.SHA) {
-		mark = okStyle.Render(m.sym.done)
+	if t := m.ticket(ticketID); t != nil {
+		for _, r := range m.repos[ticketID] {
+			if r.Path == hp.repo {
+				if label := m.repoLabel(t, r.Rel); label != "" {
+					d.place = strings.TrimSuffix(label+" · "+d.place, " · ")
+				}
+			}
+		}
 	}
-	label := truncate(filepath.Base(repo.Path), 9)
-	line := fmt.Sprintf("       %-9s %s %s ", label, mark, accent.Render(r.SHA[:min(7, len(r.SHA))]))
-	return line + truncate(subject, max(4, m.width-29))
+	m.openDialog(d)
 }
 
-// noteDialog asks for a one-line review note.
+// noteDialog asks for a one-line review note, in a box at the sidebar's foot
+// so Hunk stays in sight.
 type noteDialog struct {
-	ticketID string
-	text     textField
+	ticketID, target, place string
+	text                    textField
 }
+
+func (d *noteDialog) inline() {}
+
+func (d *noteDialog) title() string { return "Note → " + d.target }
 
 func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
@@ -268,7 +294,14 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
+func (d *noteDialog) paste(_ *Model, text string) { d.text.paste(text) }
+
 func (d *noteDialog) render(width int, sym symbolSet) string {
-	return accent.Render("Review note") + "\n\n" + truncate(d.text.String(), width-2) + muted.Render("▏") +
-		"\n\n" + muted.Render("enter paste into the fix chat  esc cancel")
+	var b strings.Builder
+	if d.place != "" {
+		b.WriteString(muted.Render(truncate(d.place, width)) + "\n")
+	}
+	b.WriteString(d.text.view(width, "What should change here?", true) + "\n")
+	b.WriteString(keyHints(sym, "enter", "paste", "esc", "cancel"))
+	return b.String()
 }

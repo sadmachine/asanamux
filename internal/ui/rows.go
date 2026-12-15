@@ -20,18 +20,19 @@ const (
 	ChatsHeader
 )
 
-// Row is one sidebar line. Text is the group name for headers, and Count
+// Row is one sidebar entry. Text is the group name for headers, and Count
 // its tickets. Nested marks a chat listed under the step whose key matches
-// its kind.
+// its kind. Last marks the last entry at its level of a ticket's tree, and
+// UnderLast an entry nested under the last step, for the tree lines.
 type Row struct {
 	Kind                           RowKind
 	TicketID, ChatID, StepKey, SHA string
 	Text                           string
 	Count                          int
-	Nested                         bool
+	Nested, Last, UnderLast        bool
 }
 
-var groupNames = map[workflow.Group]string{workflow.NeedsYou: "needs you", workflow.Working: "working", workflow.DoneGroup: "done"}
+var groupNames = map[workflow.Group]string{workflow.NeedsYou: "Needs you", workflow.Working: "Working", workflow.DoneGroup: "Done"}
 
 // BuildRows lays out the sidebar: groups in order, then each expanded ticket
 // with its visible steps, each step followed by the chats of the same kind
@@ -57,41 +58,56 @@ func BuildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 			if !ok {
 				open = g != workflow.DoneGroup
 			}
-			if !open {
-				continue
-			}
-			nested := map[string]bool{}
-			for _, s := range v.Steps {
-				if s.Hidden {
-					continue
-				}
-				rows = append(rows, Row{Kind: StepRow, TicketID: t.ID, StepKey: s.Key})
-				for _, c := range t.Chats {
-					if c.Kind == s.Key {
-						rows = append(rows, Row{Kind: ChatRow, TicketID: t.ID, ChatID: c.ID, Nested: true})
-						nested[c.ID] = true
-					}
-				}
-				if s.Type == config.StepReview && (s.Status == workflow.Available || s.Status == workflow.Running) {
-					for _, r := range repos[t.ID] {
-						for _, c := range r.Commits {
-							rows = append(rows, Row{Kind: CommitRow, TicketID: t.ID, SHA: c.SHA})
-						}
-					}
-				}
-			}
-			header := Row{Kind: ChatsHeader, TicketID: t.ID}
-			for _, c := range t.Chats {
-				if nested[c.ID] {
-					continue
-				}
-				if header.TicketID != "" {
-					rows = append(rows, header)
-					header = Row{}
-				}
-				rows = append(rows, Row{Kind: ChatRow, TicketID: t.ID, ChatID: c.ID})
+			if open {
+				rows = append(rows, ticketTree(t, v, repos[t.ID])...)
 			}
 		}
+	}
+	return rows
+}
+
+// ticketTree lists a ticket's steps, each with the entries nested under it,
+// marked for the tree lines.
+func ticketTree(t state.Ticket, v workflow.View, repos []gitfacts.Repo) []Row {
+	var kids [][]Row // each a parent followed by its nested entries
+	nested := map[string]bool{}
+	for _, s := range v.Steps {
+		if s.Hidden {
+			continue
+		}
+		k := []Row{{Kind: StepRow, TicketID: t.ID, StepKey: s.Key}}
+		for _, c := range t.Chats {
+			if c.Kind == s.Key {
+				k = append(k, Row{Kind: ChatRow, TicketID: t.ID, ChatID: c.ID, Nested: true})
+				nested[c.ID] = true
+			}
+		}
+		if s.Type == config.StepReview && (s.Status == workflow.Available || s.Status == workflow.Running) {
+			for _, r := range repos {
+				for _, c := range r.Commits {
+					k = append(k, Row{Kind: CommitRow, TicketID: t.ID, SHA: c.SHA})
+				}
+			}
+		}
+		kids = append(kids, k)
+	}
+	var loose []Row
+	for _, c := range t.Chats {
+		if !nested[c.ID] {
+			loose = append(loose, Row{Kind: ChatRow, TicketID: t.ID, ChatID: c.ID})
+		}
+	}
+	if len(loose) > 0 {
+		kids = append(kids, append([]Row{{Kind: ChatsHeader, TicketID: t.ID}}, loose...))
+	}
+	var rows []Row
+	for i, k := range kids {
+		last := i == len(kids)-1
+		k[0].Last = last
+		for j := 1; j < len(k); j++ {
+			k[j].UnderLast, k[j].Last = last, j == len(k)-1
+		}
+		rows = append(rows, k...)
 	}
 	return rows
 }
