@@ -105,6 +105,11 @@ to read marked.
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
+Press `c` and tab to **Agent effort** for `claude` or `codex`. Use the arrow
+keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chats
+start at medium until you choose a level, then remember your last choice.
+Resuming a chat keeps its own effort level.
+
 Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show

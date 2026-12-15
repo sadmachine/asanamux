@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,9 +36,28 @@ type Starter struct {
 // that start a chat to do their work. A chat also gets the prompt of the
 // profile's chat step named after its kind.
 type StartRequest struct {
-	TicketID, Kind, Provider, Extra, StepPrompt string
-	Handoff                                     bool
-	Options                                     map[string]bool
+	TicketID, Kind, Provider, Effort, Extra, StepPrompt string
+	Handoff                                             bool
+	Options                                             map[string]bool
+}
+
+func SupportsEffort(provider string) bool {
+	return provider == "claude" || provider == "codex"
+}
+
+func EffortLevels() []string {
+	return []string{"low", "medium", "high"}
+}
+
+// Older chats and automated starts may have no effort override.
+func effortArgs(provider, effort string) []string {
+	if !SupportsEffort(provider) || !slices.Contains(EffortLevels(), effort) {
+		return nil
+	}
+	if provider == "claude" {
+		return []string{"--effort", effort}
+	}
+	return []string{"-c", fmt.Sprintf("model_reasoning_effort=%q", effort)}
 }
 
 // BuildPrompt joins the prompt's parts in order, skipping empty ones.
@@ -111,7 +131,7 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 			opts = append(opts, o.Prompt)
 		}
 	}
-	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Dir: dir, Options: r.Options, Created: time.Now()}
+	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Effort: r.Effort, Dir: dir, Options: r.Options, Created: time.Now()}
 	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	promptFile := filepath.Join(tdir, "chats", c.ID, "prompt.md")
 	if err := os.MkdirAll(filepath.Dir(promptFile), 0o700); err != nil {
@@ -120,7 +140,7 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	if err := os.WriteFile(promptFile, []byte(prompt), 0o600); err != nil {
 		return c, err
 	}
-	argv := cmdrun.Expand(prov.Command, nil)
+	argv := append(cmdrun.Expand(prov.Command, nil), effortArgs(c.Provider, c.Effort)...)
 	if len(prov.SessionArg) > 0 {
 		c.SessionID = uuid4()
 		argv = append(argv, cmdrun.Expand(prov.SessionArg, cmdrun.Vars{"session_id": c.SessionID})...)
@@ -141,6 +161,9 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 		}
 		tk.Chats = append(tk.Chats, c)
 		st.LastProvider = r.Provider
+		if r.Effort != "" {
+			st.LastEffort = r.Effort
+		}
 		return nil
 	})
 	return c, err
@@ -167,8 +190,9 @@ func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Cha
 		return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
 	}
 	p, _ := s.Cfg.Profile(t.Profile)
+	argv := cmdrun.Expand(prov.Resume, cmdrun.Vars{"session_id": c.SessionID})
 	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: c.Dir, Env: s.env(*t, p),
-		Argv: cmdrun.Expand(prov.Resume, cmdrun.Vars{"session_id": c.SessionID})})
+		Argv: append(argv, effortArgs(c.Provider, c.Effort)...)})
 	if err != nil {
 		return c, err
 	}

@@ -16,7 +16,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
-// chatDialog asks how to start a chat: kind, agent, extra context, the
+// chatDialog asks how to start a chat: kind, agent, effort, extra context, the
 // handoff note, and the profile's start options.
 type chatDialog struct {
 	ticketID, heading string
@@ -26,6 +26,7 @@ type chatDialog struct {
 	kind              int
 	providers         []string
 	provider          int
+	effort            int
 	last              string // the provider the last chat used
 	extra             textField
 	handoff           *bool  // nil when the ticket has no handoff note
@@ -41,7 +42,7 @@ type handoffNote struct {
 	info   string // such as "3 lines · 1h ago"
 }
 
-func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, last string, note handoffNote) *chatDialog {
+func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, last, lastEffort string, note handoffNote) *chatDialog {
 	d := &chatDialog{ticketID: t.ID, heading: "New chat · " + strings.TrimPrefix(shortID(t.ID), "·") + " " + t.Title,
 		branch: t.Branch, repo: filepath.Base(t.Repo), profile: p, last: last,
 		kinds: []string{state.KindFix, state.KindExplore}, extra: textField{multiline: true},
@@ -53,6 +54,10 @@ func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config
 	if i := slices.Index(d.providers, last); i >= 0 {
 		d.provider = i
 	}
+	d.effort = slices.Index(chat.EffortLevels(), lastEffort)
+	if d.effort < 0 {
+		d.effort = 1 // medium
+	}
 	if note.exists {
 		d.handoff = new(bool)
 	}
@@ -62,9 +67,20 @@ func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config
 	return d
 }
 
+func (d *chatDialog) effortLevels() []string {
+	if len(d.providers) == 0 || !chat.SupportsEffort(d.providers[d.provider]) {
+		return nil
+	}
+	return chat.EffortLevels()
+}
+
 // fields lists the focusable fields in order.
 func (d *chatDialog) fields() []string {
-	f := []string{"kind", "provider", "extra"}
+	f := []string{"kind", "provider"}
+	if len(d.effortLevels()) > 0 {
+		f = append(f, "effort")
+	}
+	f = append(f, "extra")
 	if d.handoff != nil {
 		f = append(f, "handoff")
 	}
@@ -78,6 +94,9 @@ func (d *chatDialog) request() chat.StartRequest {
 	r := chat.StartRequest{TicketID: d.ticketID, Kind: d.kinds[d.kind], Extra: d.extra.String(), Options: map[string]bool{}}
 	if len(d.providers) > 0 {
 		r.Provider = d.providers[d.provider]
+		if levels := d.effortLevels(); len(levels) > 0 {
+			r.Effort = levels[d.effort]
+		}
 	}
 	if d.handoff != nil {
 		r.Handoff = *d.handoff
@@ -105,16 +124,21 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		d.focus = (d.focus + len(fields) - 1) % len(fields)
 		return nil
 	case "left", "right", "space":
+		cycle := func(index, count int) int {
+			if k == "left" {
+				return (index + count - 1) % count
+			}
+			return (index + 1) % count
+		}
 		switch {
 		case field == "kind":
-			d.kind = (d.kind + 1) % len(d.kinds)
+			d.kind = cycle(d.kind, len(d.kinds))
 			return nil
 		case field == "provider" && len(d.providers) > 0:
-			step := 1
-			if k == "left" {
-				step = len(d.providers) - 1
-			}
-			d.provider = (d.provider + step) % len(d.providers)
+			d.provider = cycle(d.provider, len(d.providers))
+			return nil
+		case field == "effort":
+			d.effort = cycle(d.effort, len(d.effortLevels()))
 			return nil
 		case field == "handoff" && k == "space":
 			*d.handoff = !*d.handoff
@@ -215,6 +239,9 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 		}
 	}
 	line("provider", "Agent", provider)
+	if levels := d.effortLevels(); len(levels) > 0 {
+		line("effort", "Agent effort", segments(levels, d.effort))
+	}
 	box := lipgloss.NewStyle().Border(sym.border).BorderForeground(lipgloss.Color("8"))
 	if focus == "extra" {
 		box = box.BorderForeground(lipgloss.Color("4"))
@@ -268,7 +295,7 @@ func (m *Model) openChatDialog(id string) {
 			}
 		}
 	}
-	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st.LastProvider, note))
+	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st.LastProvider, m.st.LastEffort, note))
 }
 
 func (m *Model) startChat(r chat.StartRequest) tea.Cmd {
