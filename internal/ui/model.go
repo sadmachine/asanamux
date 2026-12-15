@@ -55,7 +55,7 @@ type Model struct {
 	panes    map[string]tmux.PaneInfo
 	rows     []Row
 	cursor   int
-	offset   int // first row drawn
+	offset   int // first visible line above Waiting
 	expanded map[string]bool
 	filter   string            // shows only tickets whose title or ID holds it
 	shown    string            // pane in the work slot
@@ -64,13 +64,14 @@ type Model struct {
 	status   string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
-	refreshErr  string
-	lastSlow    time.Time
-	width       int
-	height      int
-	dialog      dialog
-	zoomed      bool // the open dialog zoomed the sidebar
-	waitingOpen bool // show tickets under the Waiting header
+	refreshErr    string
+	lastSlow      time.Time
+	width         int
+	height        int
+	dialog        dialog
+	zoomed        bool // the open dialog zoomed the sidebar
+	waitingOpen   bool // show tickets under the Waiting header
+	waitingOffset int  // first visible line below the Waiting header
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a

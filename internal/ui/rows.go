@@ -50,7 +50,7 @@ func BuildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 
 func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, waitingOpen bool) []Row {
 	var rows []Row
-	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.Waiting, workflow.DoneGroup} {
+	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.DoneGroup, workflow.Waiting} {
 		header := -1
 		for _, t := range tickets {
 			v := views[t.ID]

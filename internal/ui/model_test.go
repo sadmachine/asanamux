@@ -21,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
 // fakeTmux answers tmux commands from a table of live panes.
@@ -157,6 +158,66 @@ func TestWaitingSection(t *testing.T) {
 	m.evaluate()
 	if got := describe(m.rows); got != "#Needs you T2 Srelease #Waiting" || m.rows[m.cursor].Count != 1 {
 		t.Fatalf("failed release: %+v, cursor %d", m.rows, m.cursor)
+	}
+}
+
+func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	m.width, m.height = 40, 14
+	for _, tc := range []struct {
+		id    string
+		group workflow.Group
+	}{
+		{"first", workflow.Waiting}, {"last", workflow.Waiting},
+		{"review", workflow.Working}, {"finished", workflow.DoneGroup},
+	} {
+		m.st.Tickets = append(m.st.Tickets, state.Ticket{ID: tc.id, Title: tc.id})
+		m.views[tc.id] = workflow.View{Group: tc.group}
+	}
+	m.rebuild()
+	check := func(row int, want string) {
+		t.Helper()
+		view := ansi.Strip(m.sidebarView())
+		lines := strings.Split(view, "\n")
+		if len(lines) != m.height || !strings.Contains(lines[row], want) {
+			t.Fatalf("want %q on line %d in\n%s", want, row, view)
+		}
+	}
+	check(0, "Working")
+	check(3, "Done")
+	check(13, "+ Waiting 2")
+	m.cursor = len(m.rows) - 1
+	press(m, "enter")
+	check(9, "- Waiting 2")
+	check(10, "first")
+	check(12, "last")
+
+	// Both lists overflow. Keep the header above the waiting tickets
+	// and leave the final line for status messages.
+	m.height = 8
+	m.status = "status"
+	m.cursor = len(m.rows) - 1
+	check(3, "- Waiting 2")
+	check(5, "last")
+	check(7, "status")
+	m.cursor = 1
+	check(1, "review")
+	check(5, "last")
+
+	// Even a pane too short for both lists must show the selected ticket.
+	m.status = ""
+	for height := 1; height <= 5; height++ {
+		m.height = height
+		for i, r := range m.rows {
+			if r.Kind != TicketRow {
+				continue
+			}
+			m.cursor = i
+			view := ansi.Strip(m.sidebarView())
+			if !strings.Contains(view, r.TicketID) || strings.Count(view, "\n") != height-1 {
+				t.Fatalf("height %d, selected %s in\n%s", height, r.TicketID, view)
+			}
+		}
 	}
 }
 
@@ -539,12 +600,12 @@ func TestScrollMovesOnlyAtEdges(t *testing.T) {
 func TestScrollKeepsHeaderAndFillsView(t *testing.T) {
 	m := &Model{rows: []Row{{Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}, {Kind: GroupHeader}, {Kind: TicketRow}, {Kind: TicketRow}}}
 	lines := []line{{row: 0}, {row: 1}, {row: 1}, {row: 2}, {row: 2}, {row: 3}, {row: 4}, {row: 4}, {row: 5}, {row: 5}}
-	m.cursor, m.offset = 1, 3
-	if got := m.scroll(lines, 3); got != 0 {
+	m.cursor = 1
+	if got := m.scrollOffset(lines, 3, 3); got != 0 {
 		t.Fatalf("offset %d, want the header at 0", got)
 	}
-	m.cursor, m.offset = 5, 9
-	if got := m.scroll(lines, 3); got != 7 {
+	m.cursor = 5
+	if got := m.scrollOffset(lines, 3, 9); got != 7 {
 		t.Fatalf("offset %d, want 7 so the last line is at the bottom", got)
 	}
 }
