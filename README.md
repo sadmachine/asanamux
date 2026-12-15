@@ -85,8 +85,13 @@ collapsed. Failed checks and merge conflicts move to **Needs you**.
 Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
-with the key that answers it. An expanded ticket lists its steps as a
-tree; each chat sits under the step named after its kind, other chats
+with the key that answers it. Working chats show their age on the right.
+A thin line separates tickets within each group.
+
+The selected ticket shows its tree while you move through its rows.
+Moving to another ticket folds the previous tree. Press `l` to keep a tree
+open or `h` to keep it folded for the rest of the session. Each chat sits
+under the step named after its kind, other chats
 follow under `chats`, and an open review lists its commits, the next one
 to read marked.
 

@@ -39,16 +39,9 @@ var groupNames = map[workflow.Group]string{
 	workflow.DoneGroup: "Done",
 }
 
-// BuildRows lays out the sidebar: groups in order, then each expanded ticket
-// with its visible steps, each step followed by the chats of the same kind
-// and, for an open review step, the commits. Chats no visible step claims
-// follow under a chats header. A ticket missing from expanded is expanded
-// unless it is done. Waiting starts folded.
-func BuildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo) []Row {
-	return buildRows(tickets, views, expanded, repos, false)
-}
-
-func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, waitingOpen bool) []Row {
+// buildRows shows the focused ticket's tree unless the user explicitly
+// folded it. Explicitly opened trees stay visible across focus changes.
+func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, focus string, waitingOpen bool) []Row {
 	var rows []Row
 	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.DoneGroup, workflow.Waiting} {
 		header := -1
@@ -68,7 +61,7 @@ func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 			rows = append(rows, Row{Kind: TicketRow, TicketID: t.ID})
 			open, ok := expanded[t.ID]
 			if !ok {
-				open = g != workflow.DoneGroup
+				open = t.ID == focus
 			}
 			if open {
 				rows = append(rows, ticketTree(t, v, repos[t.ID])...)

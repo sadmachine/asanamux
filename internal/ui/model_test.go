@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -131,7 +132,7 @@ func TestWaitingSection(t *testing.T) {
 	}
 	m.evaluate()
 	const folded = "#Waiting"
-	const open = "#Waiting T1 Srelease T2 Srelease"
+	const open = "#Waiting T1 T2"
 	if got := describe(m.rows); got != folded || m.rows[0].Count != 2 {
 		t.Fatalf("initial rows: %+v", m.rows)
 	}
@@ -149,14 +150,14 @@ func TestWaitingSection(t *testing.T) {
 	}
 	press(m, "j")
 	press(m, "h")
-	if got := describe(m.rows); got != "#Waiting T1 T2 Srelease" {
+	if got := describe(m.rows); got != "#Waiting T1 T2" {
 		t.Fatalf("folding first ticket: %s", got)
 	}
 	press(m, "k")
 	press(m, "h")
 	m.st.Tickets[1].Steps["release"] = state.StepState{Status: state.StatusFailed}
 	m.evaluate()
-	if got := describe(m.rows); got != "#Needs you T2 Srelease #Waiting" || m.rows[m.cursor].Count != 1 {
+	if got := describe(m.rows); got != "#Needs you T2 #Waiting" || m.rows[m.cursor].Count != 1 {
 		t.Fatalf("failed release: %+v, cursor %d", m.rows, m.cursor)
 	}
 }
@@ -184,12 +185,12 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 		}
 	}
 	check(0, "Working")
-	check(3, "Done")
+	check(4, "Done")
 	check(13, "+ Waiting 2")
 	m.cursor = len(m.rows) - 1
 	press(m, "enter")
-	check(9, "- Waiting 2")
-	check(10, "first")
+	check(8, "- Waiting 2")
+	check(9, "first")
 	check(12, "last")
 
 	// Both lists overflow. Keep the header above the waiting tickets
@@ -409,7 +410,7 @@ func TestMoveSkipsHeaders(t *testing.T) {
 	if strings.Contains(strings.Join(seen, " "), "#") {
 		t.Fatalf("visited a header: %v", seen)
 	}
-	if describe(m.rows[m.cursor:m.cursor+1]) != "T1" {
+	if m.cursor != len(m.rows)-1 || m.rows[m.cursor].TicketID != "1" {
 		t.Fatalf("did not reach the last row: %v", seen)
 	}
 }
@@ -685,11 +686,11 @@ func TestSidebarFillsHeight(t *testing.T) {
 func TestCollapseKeepsCursorOnTicket(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Profile: "default"}, state.Ticket{ID: "2", Profile: "default"})
-	selectRow(t, m, StepRow, "fix")
-	for i, r := range m.rows {
-		if r.Kind == StepRow && r.TicketID == "2" {
-			m.cursor = i
-		}
+	selectRow(t, m, TicketRow, "2")
+	press(m, "l")
+	press(m, "j")
+	if r := m.rows[m.cursor]; r.Kind != StepRow || r.TicketID != "2" {
+		t.Fatalf("expected second ticket's step, got %+v", r)
 	}
 	press(m, "h")
 	if r := m.rows[m.cursor]; r.Kind != TicketRow || r.TicketID != "2" {
@@ -770,5 +771,68 @@ func TestTopAndBottomJump(t *testing.T) {
 		if selectable(m.rows[i]) {
 			t.Fatalf("g left row %d above the cursor", i)
 		}
+	}
+}
+
+func TestSidebarFocusAndOverrides(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	for _, id := range []string{"1", "2"} {
+		m.st.Tickets = append(m.st.Tickets, state.Ticket{ID: id, Title: id})
+		m.views[id] = workflow.View{Group: workflow.NeedsYou, Steps: stepViews("fix")}
+	}
+	m.rebuild()
+	check := func(want string) {
+		t.Helper()
+		if got := describe(m.rows); got != want {
+			t.Fatalf("got %s, want %s", got, want)
+		}
+	}
+	check("#Needs you T1 Sfix T2")
+	press(m, "j")
+	m.rebuild()
+	check("#Needs you T1 Sfix T2")
+	if m.rows[m.cursor].Kind != StepRow {
+		t.Fatal("refresh lost focused step")
+	}
+	press(m, "j")
+	check("#Needs you T1 T2 Sfix")
+	lines := strings.Split(ansi.Strip(m.sidebarView()), "\n")
+	if lines[3] != strings.Repeat("-", m.width) || !strings.HasPrefix(lines[5], m.sym.marker) {
+		t.Fatalf("divider or summary marker missing: %q", lines[:6])
+	}
+	press(m, "l")
+	press(m, "k")
+	check("#Needs you T1 Sfix T2 Sfix")
+	press(m, "h")
+	press(m, "j")
+	press(m, "k")
+	check("#Needs you T1 T2 Sfix")
+}
+
+func TestSidebarFoldsTreeWithoutShiftingNextTicket(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	m.width, m.height = 27, 6
+	now := time.Now()
+	m.deps.Now = func() time.Time { return now }
+	m.panes["%9"] = tmuxPaneInfo{}
+	m.agents["c"] = agentsrc.Row{State: agentsrc.Working}
+	m.st.Tickets = []state.Ticket{
+		{ID: "1", Title: "First"},
+		{ID: "2", Title: "Second", Chats: []state.Chat{{ID: "c", Pane: "%9", Provider: "codex", Kind: "fix", Created: now.Add(-33 * time.Minute)}}},
+		{ID: "3", Title: "Third"},
+	}
+	for _, ticket := range m.st.Tickets {
+		m.views[ticket.ID] = workflow.View{Group: workflow.Working, Steps: stepViews("fix", "review")}
+	}
+	m.rebuild()
+	press(m, "j")
+	press(m, "j")
+	m.offset = 2
+	for range 2 {
+		lines := strings.Split(ansi.Strip(m.sidebarView()), "\n")
+		if !strings.Contains(lines[4], "Second") || !strings.HasSuffix(lines[5], "33m") {
+			t.Fatalf("expected second ticket and chat age at bottom: %q", lines)
+		}
+		press(m, "j")
 	}
 }

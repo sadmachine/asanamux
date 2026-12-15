@@ -15,11 +15,11 @@ import (
 func TestBuildRowsCommitsUnderOpenReview(t *testing.T) {
 	repos := map[string][]gitfacts.Repo{"1": {{Rel: ".", Commits: []gitfacts.Commit{{SHA: "a"}, {SHA: "b"}}}}}
 	open := workflow.View{Group: workflow.NeedsYou, Steps: []workflow.StepView{{Key: "fix"}, {Key: "review", Type: "review", Status: workflow.Available}, {Key: "mr"}}}
-	if got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos)); got != "#Needs you T1 Sfix Sreview Ra Rb Smr" {
+	if got := describe(buildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos, "1", false)); got != "#Needs you T1 Sfix Sreview Ra Rb Smr" {
 		t.Fatal(got)
 	}
 	open.Steps[1].Status = workflow.Done
-	if got := describe(BuildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos)); got != "#Needs you T1 Sfix Sreview Smr" {
+	if got := describe(buildRows([]state.Ticket{{ID: "1"}}, map[string]workflow.View{"1": open}, nil, repos, "1", false)); got != "#Needs you T1 Sfix Sreview Smr" {
 		t.Fatal(got)
 	}
 }
