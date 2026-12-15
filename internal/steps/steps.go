@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
@@ -30,6 +32,7 @@ type Runner struct {
 	Run   cmdrun.Runner
 	Git   gitfacts.Git
 	Chats chat.Starter
+	PRs   []prs.PR
 }
 
 // StepEnv is the environment every step command gets.
@@ -131,6 +134,8 @@ func (r Runner) Start(ctx context.Context, ticketID, stepKey, target string) (st
 func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target string) (string, error) {
 	running := state.StepState{Status: state.StatusRunning, Started: time.Now()}
 	switch s.Type {
+	case config.StepCheck:
+		return "", r.runCheck(ctx, tk, s, running)
 	case config.StepAgent:
 		pane, err := r.sendToChat(ctx, tk, expandText(s.Prompt, tk.t, tk.labels))
 		if err != nil {
@@ -207,7 +212,7 @@ func (r Runner) sendToChat(ctx context.Context, tk ticket, prompt string) (strin
 
 // Poll finishes running steps whose work is done and starts auto steps.
 // It reports a newly saved draft once, after recording the completed step.
-func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux.PaneInfo, repos []gitfacts.Repo, checkAgents bool) (bool, error) {
+func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux.PaneInfo, repos []gitfacts.Repo, slow bool) (bool, error) {
 	s, err := r.Store.Load()
 	if err != nil {
 		return false, err
@@ -225,10 +230,17 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 	saved := false
 	for _, step := range p.Steps {
 		cur := t.Steps[step.Key()]
+		if step.Type == config.StepMR || step.Type == config.StepCheck {
+			if slow && (cur.Status == state.StatusRunning || cur.Closed) {
+				tk := ticket{t: *t, p: p, repos: repos, labels: labels}
+				errs = append(errs, r.runCheck(ctx, tk, step, cur))
+			}
+			continue
+		}
 		if cur.Status != state.StatusRunning {
 			continue
 		}
-		next, also, err := r.check(ctx, *t, step, cur, panes, repos, labels, checkAgents)
+		next, also, err := r.check(ctx, *t, step, cur, panes, repos, labels, slow)
 		errs = append(errs, err)
 		if next.Status != cur.Status || next.Detail != cur.Detail {
 			storeErr := r.setStep(t.ID, step.Key(), next, also)
@@ -257,17 +269,14 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 }
 
 func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur state.StepState, panes map[string]tmux.PaneInfo,
-	repos []gitfacts.Repo, labels []string, checkAgents bool) (state.StepState, func(*state.Ticket), error) {
+	repos []gitfacts.Repo, labels []string, slow bool) (state.StepState, func(*state.Ticket), error) {
 	done := state.StepState{Status: state.StatusDone}
 	switch s.Type {
 	case config.StepAgent:
-		if !checkAgents {
+		if !slow {
 			return cur, nil, nil
 		}
-		cctx, cancel := context.WithTimeout(ctx, time.Minute)
-		defer cancel()
-		res, err := r.Run.Run(cctx, cmdrun.Cmd{Argv: cmdrun.Expand(s.Check, cmdrun.Vars{"id": t.ID, "branch": t.Branch, "repo": t.Repo}),
-			Dir: t.Worktree, Env: StepEnv(t, repos, labels, nil)})
+		res, err := r.checkCommand(ctx, t, s, repos, labels)
 		if err == nil && res.ExitCode == 0 {
 			return done, nil, nil
 		}
@@ -336,9 +345,14 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 			continue
 		}
 		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
-		links[repo.Rel] = strings.TrimSpace(lines[len(lines)-1])
+		link := strings.TrimSpace(lines[len(lines)-1])
+		if link == "" {
+			failures = append(failures, repo.Rel+": create returned no merge request URL")
+			continue
+		}
+		links[repo.Rel] = link
 	}
-	next := state.StepState{Status: state.StatusDone, Links: links}
+	next := state.StepState{Status: state.StatusRunning, Started: time.Now(), Links: links}
 	if len(failures) > 0 {
 		next.Status, next.Detail = state.StatusFailed, strings.Join(failures, "; ")
 	}
@@ -349,4 +363,68 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 		return errors.New(next.Detail)
 	}
 	return nil
+}
+
+// checkCommand runs a configured probe without opening a pane or starting a chat.
+func (r Runner) checkCommand(ctx context.Context, t state.Ticket, s config.Step, repos []gitfacts.Repo, labels []string) (cmdrun.Result, error) {
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	dir := t.Worktree
+	if dir == "" {
+		dir = t.Repo
+	}
+	vars := cmdrun.Vars{"id": t.ID, "branch": t.Branch, "repo": t.Repo, "path": dir}
+	return r.Run.Run(ctx, cmdrun.Cmd{Argv: cmdrun.Expand(s.Check, vars), Dir: dir, Env: StepEnv(t, repos, labels, nil)})
+}
+
+// runCheck saves the result only while the step and its prerequisite still
+// match the snapshot. A slow command must not undo a manual change.
+func (r Runner) runCheck(ctx context.Context, tk ticket, step config.Step, next state.StepState) error {
+	t, key := tk.t, step.Key()
+	before := t.Steps[key]
+	if step.Type == config.StepMR {
+		next.Closed = prs.AllClosed(r.PRs, t.ID, next.Links, next.Closed)
+		next.Status = state.StatusRunning
+		if next.Closed {
+			next.Status = state.StatusDone
+		}
+	} else {
+		repos := gitfacts.WithLinked(tk.repos, t.Worktree, t.Steps[step.After].Links)
+		res, err := r.checkCommand(ctx, t, step, repos, workflow.Labels(tk.p, repos))
+		switch {
+		case err != nil:
+			next.Status, next.Detail = state.StatusFailed, err.Error()
+		case res.ExitCode == 0:
+			next.Status = state.StatusDone
+		case res.ExitCode != 1:
+			detail, _, _ := strings.Cut(strings.TrimSpace(res.Stderr), "\n")
+			if detail == "" {
+				detail = fmt.Sprintf("exit %d", res.ExitCode)
+			}
+			next.Status, next.Detail = state.StatusFailed, detail
+		}
+	}
+	if reflect.DeepEqual(before, next) {
+		return nil
+	}
+	_, err := r.Store.Update(func(st *state.State) error {
+		current := st.Ticket(t.ID)
+		if current == nil || current.Archived || current.Branch != t.Branch || current.Worktree != t.Worktree ||
+			!reflect.DeepEqual(current.Steps[key], before) || !reflect.DeepEqual(current.Steps[step.After], t.Steps[step.After]) {
+			return nil
+		}
+		if current.Steps == nil {
+			current.Steps = map[string]state.StepState{}
+		}
+		current.Steps[key] = next
+		if before.Closed && !next.Closed {
+			for _, dependent := range tk.p.Steps {
+				if dependent.Type == config.StepCheck && dependent.After == key {
+					delete(current.Steps, dependent.Key())
+				}
+			}
+		}
+		return nil
+	})
+	return err
 }

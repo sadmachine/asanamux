@@ -123,10 +123,10 @@ func (m *Model) showStep(r Row) (tea.Cmd, bool) {
 
 // pollSteps finishes running steps and starts auto steps in the background.
 // While a poll runs it starts none, so an auto step never starts twice.
-func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
-	checkAgents = checkAgents || m.pollAgents
+func (m *Model) pollSteps(slow bool) tea.Cmd {
+	slow = slow || m.pollAgents
 	if m.polling {
-		m.pollAgents = checkAgents
+		m.pollAgents = slow
 		return nil
 	}
 	var ids []string
@@ -137,7 +137,11 @@ func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
 		p := m.deps.profile(t)
 		need := false
 		for _, s := range p.Steps {
-			need = need || s.Auto || t.Steps[s.Key()].Status == state.StatusRunning
+			cur := t.Steps[s.Key()]
+			if s.Auto || cur.Status == state.StatusRunning || slow && cur.Closed {
+				need = true
+				break
+			}
 		}
 		if need {
 			ids = append(ids, t.ID)
@@ -148,10 +152,11 @@ func (m *Model) pollSteps(checkAgents bool) tea.Cmd {
 	}
 	m.polling, m.pollAgents = true, false
 	r, panes, repos := m.stepRunner(), maps.Clone(m.panes), maps.Clone(m.repos)
+	r.PRs = m.prs
 	return func() tea.Msg {
 		var msg pollMsg
 		for _, id := range ids {
-			saved, err := r.Poll(context.Background(), id, panes, repos[id], checkAgents)
+			saved, err := r.Poll(context.Background(), id, panes, repos[id], slow)
 			if saved {
 				msg.drafts = append(msg.drafts, id)
 			}

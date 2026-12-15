@@ -104,6 +104,7 @@ func TestValidate(t *testing.T) {
 		"mr create":       {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"mr\",targets=[\"x\"]}]", "profiles[0].steps[0].create"},
 		"mr targets":      {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"mr\",create=[\"x\"]}]", "profiles[0].steps[0].targets"},
 		"agent prompt":    {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"agent\",check=[\"x\"]}]", "profiles[0].steps[0].prompt"},
+		"missing check":   {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"check\"}]", "profiles[0].steps[0].check"},
 		"agent check":     {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"agent\",prompt=\"x\"}]", "profiles[0].steps[0].check"},
 		"draft prompt":    {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"draft\"}]", "profiles[0].steps[0].prompt"},
 		"command run":     {`[[profiles]]` + "\nname=\"p\"\nsteps=[{type=\"command\"}]", "profiles[0].steps[0].run"},
@@ -139,7 +140,7 @@ func TestExampleConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Profiles) != 2 || c.Profiles[0].Name != "fuse" || len(c.Profiles[0].Steps) != 5 || c.Profiles[1].Name != "default" {
+	if len(c.Profiles) != 2 || c.Profiles[0].Name != "fuse" || len(c.Profiles[0].Steps) != 6 || c.Profiles[1].Name != "default" {
 		t.Fatalf("%+v", c.Profiles)
 	}
 }

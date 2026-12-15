@@ -199,3 +199,26 @@ func TestNotEligibleNewBranch(t *testing.T) {
 		t.Fatalf("%v %q", ok, why)
 	}
 }
+
+func TestTrackedMRNeedsVerifiedReleaseForCleanup(t *testing.T) {
+	f := setup(t)
+	f.c.Cfg.Profiles = []config.Profile{{Name: "default", Base: "origin/release", Steps: []config.Step{{Type: config.StepMR}, {Type: config.StepCheck, Name: "integration", After: "mr"}}}}
+	tk := f.ticket(t)
+	mr := state.StepState{Status: state.StatusDone, Closed: true, Links: map[string]string{".": "https://x/1"}}
+	tk.Steps = map[string]state.StepState{"mr": mr}
+	merged := []prs.PR{{TicketGID: tk.ID, State: "merged", Repo: f.wt, URL: mr.Links["."]}}
+	check := func(want bool) {
+		t.Helper()
+		ok, why, err := f.c.Eligible(context.Background(), tk, merged)
+		if err != nil || ok != want {
+			t.Fatalf("eligible = %v, want %v: %s %v", ok, want, why, err)
+		}
+	}
+	check(false)
+	f.merge(t)
+	check(false)
+	tk.Steps["integration"] = state.StepState{Status: state.StatusDone}
+	check(true)
+	gittest.Commit(t, f.wt, "follow-up")
+	check(false)
+}

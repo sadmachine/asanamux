@@ -12,8 +12,11 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gittest"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
 type env struct {
@@ -325,7 +328,7 @@ func TestMRCreatesPerRepo(t *testing.T) {
 		t.Fatalf("%q %q", calls[0].Argv, calls[0].Env)
 	}
 	got := e.step(t, "mr")
-	if got.Status != "done" || got.Links["."] != "https://gitlab/x/-/merge_requests/1" || got.Links["vendor/x"] == "" {
+	if got.Status != "running" || got.Links["."] != "https://gitlab/x/-/merge_requests/1" || got.Links["vendor/x"] == "" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -366,5 +369,112 @@ func TestMRRejectsUnknownTarget(t *testing.T) {
 	e := setup(t)
 	if _, err := e.r.start(context.Background(), mrTicket(e), mrStep, "main"); err == nil || len(e.calls("glab")) != 0 {
 		t.Fatal("ran with an unlisted target")
+	}
+}
+
+func TestMRWaitsForClosureThenRelease(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	e := setup(t)
+	ctx := context.Background()
+	e.r.Run = cmdrun.Exec{}
+	e.r.Git = gitfacts.Git{Run: e.r.Run}
+	example, err := config.Load("../../examples/config.toml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fuse, _ := example.Profile("fuse")
+	e.r.Cfg.Profiles = []config.Profile{{Name: "p", Base: fuse.Base, Repos: []string{"vendor/x"}, Steps: []config.Step{{Type: "review"}, mrStep, fuse.Steps[5]}}}
+	p, _ := e.r.Cfg.Profile("p")
+	nested := filepath.Join(e.wt, "vendor/x")
+	origins := map[string]string{}
+	var reviewed []string
+	for _, path := range []string{e.wt, nested} {
+		origins[path] = gittest.CloneAt(t, path)
+		gittest.Git(t, path, "push", "-q", "origin", "main:release")
+		gittest.Git(t, path, "checkout", "-qb", "fix/42")
+		gittest.Commit(t, path, "fix")
+		reviewed = append(reviewed, strings.TrimSpace(gittest.Git(t, path, "rev-parse", "HEAD")))
+		gittest.Git(t, path, "push", "-q", "origin", "fix/42:next")
+	}
+	// Legacy tickets recorded creation as done.
+	_, err = e.r.Store.Update(func(s *state.State) error {
+		tk := s.Ticket("42")
+		tk.Reviewed = reviewed
+		tk.Steps["review"] = state.StepState{Status: state.StatusDone}
+		tk.Steps["mr"] = state.StepState{Status: state.StatusDone, Links: map[string]string{".": "a", "vendor/x": "b"}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		read := func() []gitfacts.Repo {
+			repos, err := e.r.Git.Touched(ctx, e.wt, "fix/42", p.Base, p.Repos)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return repos
+		}
+		if _, err := e.r.Poll(ctx, "42", nil, read(), true); err != nil {
+			t.Fatal(err)
+		}
+		s, err := e.r.Store.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := workflow.Evaluate(p, *s.Ticket("42"), workflow.Facts{Repos: read()})
+		if v.Stage != want || len(v.Steps) != 3 || v.Steps[2].Hidden || (want == "") != (v.Group == workflow.DoneGroup) {
+			t.Fatalf("want stage %q, got %+v", want, v)
+		}
+	}
+	e.r.PRs = []prs.PR{{TicketGID: "42", URL: "a", State: "merged"}, {TicketGID: "99", URL: "b", State: "closed"}}
+	check("mr")
+	e.r.PRs[1] = prs.PR{TicketGID: "42", URL: "b", State: "draft"}
+	check("mr")
+	e.r.PRs[1].State = "closed"
+	check("release")
+	// Advance only the bare origins so verification must fetch each repo.
+	gittest.Git(t, origins[e.wt], "update-ref", "refs/heads/release", "refs/heads/next")
+	check("release")
+	gittest.Git(t, origins[nested], "update-ref", "refs/heads/release", "refs/heads/next")
+	check("")
+	e.r.PRs[1].State = "open"
+	check("mr")
+}
+
+func TestCheckExitStatusAndRetry(t *testing.T) {
+	e := setup(t)
+	ctx := context.Background()
+	e.r.Cfg.Profiles[0].Steps = []config.Step{{Type: "check", Name: "ready", Check: []string{"probe", "{branch}"}}}
+	start := func() {
+		t.Helper()
+		if pane, err := e.r.Start(ctx, "42", "ready", ""); err != nil || pane != "" {
+			t.Fatalf("pane %q, error %v", pane, err)
+		}
+	}
+	e.replies["probe"] = cmdrun.Result{ExitCode: 1}
+	start()
+	if got := e.step(t, "ready"); got.Status != state.StatusRunning {
+		t.Fatalf("exit 1: %+v", got)
+	}
+	if _, err := e.r.Poll(ctx, "42", nil, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if calls := e.calls("probe"); len(calls) != 1 || calls[0].Dir != e.wt || calls[0].Argv[1] != "fix/42" {
+		t.Fatalf("calls after fast poll: %+v", calls)
+	}
+	e.replies["probe"] = cmdrun.Result{ExitCode: 2, Stderr: "unreachable\ndetails"}
+	if _, err := e.r.Poll(ctx, "42", nil, nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.step(t, "ready"); got.Status != state.StatusFailed || got.Detail != "unreachable" {
+		t.Fatalf("exit 2: %+v", got)
+	}
+	e.replies["probe"] = cmdrun.Result{}
+	start()
+	if got := e.step(t, "ready"); got.Status != state.StatusDone || got.Detail != "" {
+		t.Fatalf("exit 0: %+v", got)
 	}
 }

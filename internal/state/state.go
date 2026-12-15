@@ -66,6 +66,9 @@ type StepState struct {
 	Started time.Time `json:"started,omitzero"`
 	// Links holds merge request URLs by repo path relative to the worktree.
 	Links map[string]string `json:"links,omitempty"`
+	// Closed distinguishes provider-confirmed closure from older versions
+	// that marked the step done as soon as the requests were created.
+	Closed bool `json:"closed,omitempty"`
 }
 
 // Stored step statuses.
@@ -126,6 +129,14 @@ func (s Store) Load() (State, error) {
 	}
 	if err := json.Unmarshal(b, &st); err != nil {
 		return st, fmt.Errorf("%s: %w", s.file(), err)
+	}
+	for _, t := range st.Tickets {
+		for key, step := range t.Steps {
+			if len(step.Links) > 0 && step.Status == StatusDone && !step.Closed {
+				step.Status = StatusRunning
+				t.Steps[key] = step
+			}
+		}
 	}
 	return st, nil
 }

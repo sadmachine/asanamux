@@ -52,7 +52,21 @@ func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) 
 		return false, "worktree is missing", nil
 	}
 	into := c.Cfg.Cleanup.MergedInto
-	repos := c.Git.Candidates(t.Worktree, c.profile(t).Repos)
+	p := c.profile(t)
+	// A merged request can target an intermediate branch such as next.
+	tracked := false
+	for _, step := range p.Steps {
+		if step.Type != config.StepCheck {
+			continue
+		}
+		if mr := t.Steps[step.After]; len(mr.Links) > 0 {
+			tracked = true
+			if status := t.Steps[step.Key()].Status; !mr.Closed || status != state.StatusDone && status != state.StatusSkipped {
+				return false, "waiting for " + step.Key(), nil
+			}
+		}
+	}
+	repos := c.Git.Candidates(t.Worktree, p.Repos)
 	rel := func(path string) string {
 		r, _ := filepath.Rel(t.Worktree, path)
 		return r
@@ -80,7 +94,7 @@ func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) 
 		if err != nil {
 			return false, fmt.Sprintf("cannot check %s against %s: %v", rel(repo), into, err), nil
 		}
-		byPR := prMerged(merged, t.ID, repo)
+		byPR := !tracked && prMerged(merged, t.ID, repo)
 		if !ok && !byPR {
 			return false, fmt.Sprintf("not merged into %s in %s", into, rel(repo)), nil
 		}
