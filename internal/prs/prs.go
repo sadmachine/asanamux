@@ -91,3 +91,21 @@ func Lookup(ctx context.Context, run cmdrun.Runner, commands [][]string, tickets
 	}
 	return out, errors.Join(errs...)
 }
+
+// AllClosed matches only requests created for this ticket. Missing results
+// cannot establish closure or reopen previously confirmed requests.
+func AllClosed(list []PR, ticketID string, links map[string]string, previouslyClosed bool) bool {
+	for _, link := range links {
+		closed := previouslyClosed
+		for _, pr := range list {
+			if pr.TicketGID == ticketID && link != "" && pr.URL == link {
+				closed = pr.State == "closed" || pr.State == "merged"
+				break
+			}
+		}
+		if !closed {
+			return false
+		}
+	}
+	return len(links) > 0
+}

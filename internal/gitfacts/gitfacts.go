@@ -5,8 +5,10 @@ package gitfacts
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -147,4 +149,16 @@ func (g Git) Moved(ctx context.Context, repo, branch string) bool {
 // HasBranch reports whether repo has a local branch named branch.
 func (g Git) HasBranch(ctx context.Context, repo, branch string) bool {
 	return g.hasRef(ctx, repo, "refs/heads/"+branch)
+}
+
+// WithLinked includes repos that disappeared from Touched after merging.
+func WithLinked(repos []Repo, worktree string, links map[string]string) []Repo {
+	out := slices.Clip(repos)
+	for _, rel := range slices.Sorted(maps.Keys(links)) {
+		if worktree == "" || !filepath.IsLocal(rel) || slices.ContainsFunc(out, func(r Repo) bool { return r.Rel == rel }) {
+			continue
+		}
+		out = append(out, Repo{Path: filepath.Join(worktree, rel), Rel: rel})
+	}
+	return out
 }

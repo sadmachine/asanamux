@@ -109,6 +109,7 @@ const (
 	StepCommand = "command"
 	StepDraft   = "draft"
 	StepMR      = "mr"
+	StepCheck   = "check"
 )
 
 // Key identifies a step within its profile: its name, else its type.
@@ -324,11 +325,11 @@ func (p Profile) validate() error {
 		field := func(name string) error { return fmt.Errorf("steps[%d].%s: required for %s steps", i, name, s.Type) }
 		switch s.Type {
 		case StepChat, StepReview:
-		case StepAgent:
-			if s.Prompt == "" {
+		case StepAgent, StepCheck:
+			if s.Type == StepAgent && s.Prompt == "" {
 				return field("prompt")
 			}
-			if len(s.Check) == 0 {
+			if len(s.Check) == 0 || s.Check[0] == "" {
 				return field("check")
 			}
 		case StepDraft:

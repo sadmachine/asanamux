@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 )
 
@@ -139,5 +140,35 @@ func TestDraftCheckHasDeadline(t *testing.T) {
 	m.deps.snapshot(context.Background(), true, nil)
 	if bounded, ran := r.bounded["draft-exists"]; !ran || !bounded {
 		t.Fatalf("ran %v, under a deadline %v", ran, bounded)
+	}
+}
+
+func TestRefreshChecksLinkedMRWhenNoCommitsRemain(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	tk := state.Ticket{ID: "42", Profile: "default", Worktree: t.TempDir(), Branch: "fix/42",
+		Steps: map[string]state.StepState{"mr": {Status: state.StatusRunning, Links: map[string]string{"vendor/x": "https://x/1"}}}}
+	m, run := newTestModel(t, ft, tk)
+	m.deps.Cfg.Profiles[0].Steps = []config.Step{{Type: config.StepMR}}
+	m.deps.Cfg.PullRequests.Commands = [][]string{{"prs"}}
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if c.Argv[0] == "prs" {
+			return cmdrun.Result{Stdout: `{"pull_requests":[{"ticket_gid":"42","url":"https://x/1","state":"merged"}]}`}, nil
+		}
+		return ft.reply(c)
+	}
+	m.apply(m.deps.snapshot(context.Background(), true, nil))
+	if len(m.repos[tk.ID]) != 0 || len(ft.called("git -C "+tk.Worktree+"/vendor/x remote -v")) != 1 {
+		t.Fatal("expected lookup of the linked repo with no commits ahead")
+	}
+	poll := m.pollSteps(true)
+	if poll == nil {
+		t.Fatal("no MR poll")
+	}
+	if msg := poll().(pollMsg); msg.err != nil {
+		t.Fatal(msg.err)
+	}
+	m.apply(m.deps.snapshot(context.Background(), false, nil))
+	if got := m.ticket(tk.ID).Steps["mr"]; got.Status != state.StatusDone || !got.Closed {
+		t.Fatalf("MR after provider lookup: %+v", got)
 	}
 }

@@ -125,12 +125,37 @@ exits 0 in its repo. Step types:
 | `agent` | sends `prompt` to the newest fix chat (or starts one) and presses Enter | `check` exits 0 (checked every minute) |
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
 | `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
-| `mr` | asks for a target (first is default), runs `create` in each touched repo | every repo has a merge request |
+| `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
+| `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, any other exit fails |
 
 Steps run only when you trigger them, unless `auto = true`. Review opens
 once the ticket has commits and reopens when new commits arrive; `mr`
 opens once every touched repo is pushed. Other steps open when the steps
 before them are done or skipped, or after the step named in `after`.
+
+Print the merge request URL on the last line of `create` output. Every
+minute, asanamux matches those URLs against `pull_requests.commands`.
+Open, draft, and missing requests keep the step running.
+
+A `check` step runs without a pane or agent. It has a one-minute timeout.
+Press `n` to retry a failed check. Use an executable or explicitly invoke
+a shell. For example, to wait for two branch tips to have identical trees
+in the ticket worktree, add this to a profile:
+
+```toml
+[[profiles.steps]]
+type = "check"
+name = "same contents"
+check = ["git", "diff", "--quiet", "origin/main", "{branch}", "--"]
+```
+
+For merge verification, copy the Fuse `release` step from the
+[example config](examples/config.toml). It uses `after = "mr"` and
+`auto = true`. A check following an MR gets both currently touched repos
+and repos from the saved MR links in `ASANAMUX_REPOS`. The script fetches
+the target branch and checks ancestry in each repo, even after the branch
+disappears from the ahead list. A merge into `next` alone leaves it
+running. Reopening an MR resets its dependent checks.
 
 Touched repos are the ticket worktree and each `repos` pattern under it
 that has commits on the ticket branch ahead of `base`. `labels` name the
@@ -138,10 +163,11 @@ change from those repos, shown on the ticket and available to prompts as
 `{labels}`.
 
 Every `cleanup.interval`, asanamux offers to remove worktrees that are
-clean and merged into `cleanup.merged_into` in every touched repo (or
-whose merge request is merged). The branch must have moved since it was
-created in at least one repo, so a new worktree with no commits yet is
-never offered. It never deletes branches.
+clean and merged into `cleanup.merged_into` in every touched repo. A merged
+request also counts for squash merges unless a `check` depends on that MR.
+In that case cleanup requires confirmed closure, completed or skipped
+checks, and Git ancestry. A fresh worktree without commits is never
+offered. Cleanup never deletes branches.
 
 ## Config
 

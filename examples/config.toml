@@ -101,6 +101,24 @@ type = "mr"
 targets = ["next", "release", "testing", "dev"]
 create = ["glab", "mr", "create", "--source-branch", "{branch}", "--target-branch", "{target}", "--fill", "--yes"]
 
+[[profiles.steps]]
+type = "check"
+name = "release"
+after = "mr"
+auto = true
+# Exit 0 once every ticket branch is contained, 1 to wait, 2 on error.
+check = ["sh", "-c", '''
+export GIT_TERMINAL_PROMPT=0
+[ -n "$ASANAMUX_BRANCH" ] && [ -n "$ASANAMUX_REPOS" ] || exit 2
+while IFS= read -r repo; do
+  [ -e "$repo/.git" ] || exit 2
+  git -C "$repo" fetch -q origin "+refs/heads/$1:refs/remotes/origin/$1" || exit 2
+  git -C "$repo" merge-base --is-ancestor "refs/heads/$ASANAMUX_BRANCH" "refs/remotes/origin/$1" || exit $?
+done <<REPOS
+$ASANAMUX_REPOS
+REPOS
+''', "sh", "release"]
+
 # Everything else: chat, review, then a merge request.
 [[profiles]]
 name = "default"

@@ -87,6 +87,9 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 			continue
 		}
 		ref := prs.TicketRef{GID: t.ID, URL: t.URL, Branch: t.Branch}
+		for _, step := range t.Steps {
+			repos = gitfacts.WithLinked(repos, t.Worktree, step.Links)
+		}
 		for _, r := range repos {
 			ref.Repos = append(ref.Repos, prs.RepoRef{Path: r.Path, Remotes: d.remotes(ctx, r.Path)})
 		}

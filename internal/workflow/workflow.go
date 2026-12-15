@@ -85,7 +85,7 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 	hide := false
 	for _, s := range p.Steps {
 		sv := StepView{Key: s.Key(), Type: s.Type}
-		if s.Type == config.StepReview && commits == 0 {
+		if s.Type == config.StepReview && commits == 0 && !hasRequests(t) {
 			hide = true
 		}
 		sv.Hidden = hide
@@ -128,6 +128,15 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 	}
 	v.Group = group(v, t, f)
 	return v
+}
+
+func hasRequests(t state.Ticket) bool {
+	for _, step := range t.Steps {
+		if len(step.Links) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 func ifAvailable(ok bool) Status {
