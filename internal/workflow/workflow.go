@@ -47,10 +47,16 @@ type Facts struct {
 // StepView is one step as the sidebar shows it. Hidden steps (review and
 // after, while the ticket has no commits) are not listed.
 type StepView struct {
-	Key, Type string
-	Status    Status
-	Detail    string
-	Hidden    bool
+	Key, Type  string
+	Status     Status
+	Detail     string
+	Hidden     bool
+	MRActivity prs.Activity
+}
+
+// MRFailed reports a provider failure while polling continues.
+func (s StepView) MRFailed() bool {
+	return s.MRActivity == prs.ChecksFailed || s.MRActivity == prs.Conflict
 }
 
 // View is a ticket's evaluated workflow.
@@ -102,6 +108,18 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 			sv.Status = ifAvailable(commits > 0 && unpushed == 0)
 		default:
 			sv.Status = ifAvailable(allBefore || finished[s.After])
+		}
+		if sv.Type == config.StepMR && sv.Status == Running {
+			sv.MRActivity = prs.LinkedActivity(f.PRs, t.ID, stored.Links)
+			switch sv.MRActivity {
+			case prs.ChecksFailed:
+				sv.Detail = "checks failed"
+			case prs.Conflict:
+				sv.Detail = "merge conflict"
+			}
+			if sv.MRFailed() {
+				v.Reasons = append(v.Reasons, sv.Key+" "+sv.Detail)
+			}
 		}
 		if sv.Status == Failed {
 			v.Reasons = append(v.Reasons, sv.Key+" failed")

@@ -14,6 +14,7 @@ import (
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
@@ -199,6 +200,9 @@ type attention struct {
 func (m *Model) attention(t *state.Ticket) attention {
 	v := m.views[t.ID]
 	for _, s := range v.Steps {
+		if s.MRFailed() {
+			return attention{glyph: errStyle.Render(m.sym.failed), text: errStyle.Render(s.Key + " " + s.Detail)}
+		}
 		if s.Status == workflow.Failed {
 			return attention{glyph: errStyle.Render(m.sym.failed), text: errStyle.Render(s.Key + " failed"), action: "next"}
 		}
@@ -230,7 +234,7 @@ func (m *Model) attention(t *state.Ticket) attention {
 	}
 	switch v.Group {
 	case workflow.Working:
-		return attention{glyph: working.Render(m.sym.spinner(m.spin)), text: m.workingText(t, v)}
+		return m.workingAttention(t, v)
 	case workflow.DoneGroup:
 		return attention{glyph: okStyle.Render(m.sym.done)}
 	}
@@ -256,24 +260,36 @@ func (m *Model) attention(t *state.Ticket) attention {
 	return attention{glyph: warn.Render(m.sym.states["waiting"])}
 }
 
-// workingText says what runs on a working ticket: a running step and its
-// time, else the working agent.
-func (m *Model) workingText(t *state.Ticket, v workflow.View) string {
+// runningStep distinguishes passive waits from active work.
+func (m *Model) runningStep(s workflow.StepView) (glyph, status string) {
+	if s.Type == config.StepMR && s.MRActivity == prs.Waiting {
+		return working.Render(m.sym.waiting), "waiting for merge"
+	}
+	if s.Type == config.StepCheck {
+		return working.Render(m.sym.waiting), "waiting"
+	}
+	return working.Render(m.sym.spinner(m.spin)), "running"
+}
+
+func (m *Model) workingAttention(t *state.Ticket, v workflow.View) attention {
 	for _, s := range v.Steps {
 		if s.Status == workflow.Running {
-			text := working.Render(s.Key + " running")
+			glyph, status := m.runningStep(s)
+			text := working.Render(s.Key + " " + status)
 			if at := t.Steps[s.Key].Started; !at.IsZero() {
 				text += muted.Render(" · " + age(m.deps.Now().Sub(at)))
 			}
-			return text
+			return attention{glyph: glyph, text: text}
 		}
 	}
+	text := muted.Render(v.Stage)
 	for _, c := range t.Chats {
 		if m.alive(c.Pane) && m.agents[c.ID].State == agentsrc.Working {
-			return working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
+			text = working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
+			break
 		}
 	}
-	return muted.Render(v.Stage)
+	return attention{glyph: working.Render(m.sym.spinner(m.spin)), text: text}
 }
 
 // renderTicket draws a ticket's title line and, unless it is done, the
@@ -316,7 +332,7 @@ func (m *Model) pipeline(v workflow.View) string {
 			continue
 		}
 		switch {
-		case s.Status == workflow.Failed:
+		case s.Status == workflow.Failed || s.MRFailed():
 			b.WriteString(errStyle.Render(m.sym.full))
 		case s.Status == workflow.Done || s.Status == workflow.Skipped:
 			b.WriteString(okStyle.Render(m.sym.full))
@@ -344,6 +360,9 @@ func (m *Model) renderStep(r Row) (string, string) {
 // stepLook is a step's styled marker and name, and its progress, time, or
 // type.
 func (m *Model) stepLook(t *state.Ticket, s workflow.StepView) (glyph, name, right string) {
+	if s.MRFailed() {
+		return errStyle.Render(m.sym.failed), errStyle.Render(s.Key), errStyle.Render(s.Detail)
+	}
 	glyph, name = muted.Render(m.sym.pending), muted.Render(s.Key)
 	switch s.Status {
 	case workflow.Done:
@@ -351,7 +370,8 @@ func (m *Model) stepLook(t *state.Ticket, s workflow.StepView) (glyph, name, rig
 	case workflow.Available:
 		glyph, name = accent.Render(m.sym.ready), accent.Render(s.Key)
 	case workflow.Running:
-		glyph, name = working.Render(m.sym.spinner(m.spin)), working.Render(s.Key)
+		glyph, _ = m.runningStep(s)
+		name = working.Render(s.Key)
 		if at := t.Steps[s.Key].Started; !at.IsZero() {
 			right = working.Render(age(m.deps.Now().Sub(at)))
 		}
