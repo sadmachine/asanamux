@@ -231,7 +231,9 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 	for _, step := range p.Steps {
 		cur := t.Steps[step.Key()]
 		if step.Type == config.StepMR || step.Type == config.StepCheck {
-			if slow && (cur.Status == state.StatusRunning || cur.Closed) {
+			// Older versions stopped automatic checks on the first error.
+			resume := step.Type == config.StepCheck && step.Auto && cur.Status == state.StatusFailed
+			if slow && (cur.Status == state.StatusRunning || cur.Closed || resume) {
 				tk := ticket{t: *t, p: p, repos: repos, labels: labels}
 				errs = append(errs, r.runCheck(ctx, tk, step, cur))
 			}
@@ -391,17 +393,21 @@ func (r Runner) runCheck(ctx context.Context, tk ticket, step config.Step, next 
 	} else {
 		repos := gitfacts.WithLinked(tk.repos, t.Worktree, t.Steps[step.After].Links)
 		res, err := r.checkCommand(ctx, t, step, repos, workflow.Labels(tk.p, repos))
+		next.Status, next.Detail = state.StatusRunning, ""
 		switch {
 		case err != nil:
-			next.Status, next.Detail = state.StatusFailed, err.Error()
+			next.Detail = err.Error()
 		case res.ExitCode == 0:
 			next.Status = state.StatusDone
 		case res.ExitCode != 1:
-			detail, _, _ := strings.Cut(strings.TrimSpace(res.Stderr), "\n")
-			if detail == "" {
-				detail = fmt.Sprintf("exit %d", res.ExitCode)
+			line, _, _ := strings.Cut(strings.TrimSpace(res.Stderr), "\n")
+			next.Detail = strings.TrimSpace(line)
+			if next.Detail == "" {
+				next.Detail = fmt.Sprintf("exit %d", res.ExitCode)
 			}
-			next.Status, next.Detail = state.StatusFailed, detail
+		}
+		if next.Detail != "" && !step.Auto {
+			next.Status = state.StatusFailed
 		}
 	}
 	if reflect.DeepEqual(before, next) {
