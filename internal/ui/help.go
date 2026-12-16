@@ -21,7 +21,7 @@ var actions = []action{
 	{name: "bottom", group: "Move", help: "last row"},
 	{name: "filter", group: "Move", help: "filter tickets"},
 	{name: "show", group: "Ticket", help: "open the row, focus it"},
-	{name: "ticket", group: "Ticket", help: "ticket in asanamate"},
+	{name: "ticket", group: "Ticket", help: "toggle ticket reader"},
 	{name: "chat", group: "Ticket", help: "new chat"},
 	{name: "archive", group: "Ticket", help: "archive…"},
 	{name: "next", group: "Steps", help: "run this or the next step"},
