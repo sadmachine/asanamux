@@ -146,6 +146,73 @@ func installTestReader(t *testing.T) {
 	t.Setenv("PATH", dir)
 }
 
+func TestTicketJumpsSkipTreesAndFilteredTickets(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{},
+		state.Ticket{ID: "1", Title: "keep first", Profile: "default"},
+		state.Ticket{ID: "2", Title: "hidden", Profile: "default"},
+		state.Ticket{ID: "3", Title: "keep last", Profile: "default"})
+	m.filter = "keep"
+	m.rebuild()
+	for _, tc := range []struct {
+		key, id string
+		kind    RowKind
+	}{
+		{"{", "1", TicketRow},
+		{"l", "1", TicketRow},
+		{"j", "1", StepRow},
+		{"}", "3", TicketRow},
+		{"}", "3", TicketRow},
+		{"l", "3", TicketRow},
+		{"j", "3", StepRow},
+		{"{", "1", TicketRow},
+	} {
+		press(m, tc.key)
+		if r, ok := m.selected(); !ok || r.TicketID != tc.id || r.Kind != tc.kind {
+			t.Fatalf("after %q: got %+v, want ticket %s kind %v", tc.key, r, tc.id, tc.kind)
+		}
+	}
+}
+
+func TestChatFollowsTicketKeepingSidebarFocus(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true, "%4": true, "%5": true}}
+	m, _ := newTestModel(t, ft,
+		state.Ticket{ID: "1", Chats: []state.Chat{{ID: "first", Pane: "%2"}}},
+		state.Ticket{ID: "2", Chats: []state.Chat{
+			{ID: "waiting", Pane: "%3"}, {ID: "newer", Pane: "%4"}, {ID: "closed", Pane: "%5"},
+		}},
+		state.Ticket{ID: "3", Chats: []state.Chat{{ID: "stopped", Pane: "%6", SessionID: "resume"}}})
+	m.agents["waiting"] = agentsrc.Row{State: agentsrc.Waiting}
+	press(m, "}")
+	if m.shown != "%3" {
+		t.Fatalf("waiting chat: shown %q", m.shown)
+	}
+	press(m, "{")
+	if m.shown != "%2" {
+		t.Fatalf("return to first chat: shown %q", m.shown)
+	}
+	delete(m.agents, "waiting")
+	delete(ft.panes, "%5") // closed since the last snapshot
+	press(m, "h")
+	press(m, "j")
+	if m.shown != "%4" {
+		t.Fatalf("newest live chat: shown %q", m.shown)
+	}
+	press(m, "}")
+	if m.shown != "%4" || len(ft.called("tmux swap-pane")) != 3 || len(ft.called("tmux select-pane")) != 0 {
+		t.Fatalf("expected three swaps without moving focus: %v", ft.calls)
+	}
+}
+
+func TestTicketJumpLeavesSummaryOpen(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true}, summary: map[string]bool{"%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1"},
+		state.Ticket{ID: "2", Chats: []state.Chat{{ID: "live", Pane: "%3"}}})
+	press(m, "}")
+	if m.shown != "%2" || len(ft.called("tmux swap-pane")) != 0 {
+		t.Fatalf("replaced summary: %v", ft.calls)
+	}
+}
+
 func TestTicketToggleAndFollow(t *testing.T) {
 	installTestReader(t)
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}

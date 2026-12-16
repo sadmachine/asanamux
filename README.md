@@ -83,9 +83,15 @@ tree; each chat sits under the step named after its kind, other chats
 follow under `chats`, and an open review lists its commits, the next one
 to read marked.
 
+When a chat is visible, switching tickets shows the chat that needs
+attention on the new ticket, or its newest live chat. Keyboard focus stays
+in the sidebar. If the ticket has no live chat, the current pane stays
+put. Browsing never starts or resumes a chat.
+
 | Key | Action |
 | --- | --- |
-| `↑`/`↓`, `j`/`k` | move |
+| `↑`/`↓`, `j`/`k` | move one row |
+| `{` / `}` | jump to the previous or next visible ticket from any row |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
@@ -110,11 +116,11 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
-Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 

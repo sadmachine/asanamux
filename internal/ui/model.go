@@ -232,8 +232,19 @@ func (m *Model) move(delta int) {
 		}
 		return
 	}
+	m.moveTo(delta, selectable)
+}
+
+func (m *Model) moveTicket(delta int) {
+	current, _ := m.selected()
+	m.moveTo(delta, func(r Row) bool {
+		return r.Kind == TicketRow && r.TicketID != current.TicketID
+	})
+}
+
+func (m *Model) moveTo(delta int, match func(Row) bool) {
 	for i := m.cursor + delta; i >= 0 && i < len(m.rows); i += delta {
-		if ok(i) {
+		if match(m.rows[i]) {
 			m.cursor = i
 			return
 		}
@@ -250,6 +261,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	_, startup := msg.(workPaneMsg)
 	if ok && !m.zoomed && (startup || wasZoomed || before.TicketID != after.TicketID) {
 		m.followTicket(after.TicketID)
+		m.followChat(after.TicketID)
 	}
 	m.syncChrome()
 	return model, cmd
@@ -379,6 +391,10 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	m.status = ""
 	switch m.action(k) {
+	case "prev_ticket":
+		m.moveTicket(-1)
+	case "next_ticket":
+		m.moveTicket(1)
 	case "top":
 		m.cursor = 0
 		m.move(0)
@@ -495,6 +511,44 @@ func (m *Model) followTicket(id string) {
 	}
 	if !m.fail(m.syncReader()) && m.reader.ID != "" {
 		m.fail(m.openTicket(id, false))
+	}
+}
+
+func (m *Model) shownChatTicket() string {
+	if m.shown != "" {
+		for _, t := range m.st.Tickets {
+			for _, c := range t.Chats {
+				if c.Pane == m.shown {
+					return t.ID
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// followChat keeps keyboard focus in the sidebar. Prefer the chat Enter
+// would open, then the newest live chat. Never resume a stopped chat.
+func (m *Model) followChat(id string) {
+	t := m.ticket(id)
+	if t == nil || len(t.Chats) == 0 {
+		return
+	}
+	if shown := m.shownChatTicket(); shown == "" || shown == id {
+		return
+	}
+	if m.fail(m.syncPanes()) || !m.alive(m.shown) {
+		return
+	}
+	if chatID := m.attention(t).chat; chatID != "" {
+		m.swap(m.chat(t, chatID).Pane)
+		return
+	}
+	for i := len(t.Chats) - 1; i >= 0; i-- {
+		if pane := t.Chats[i].Pane; m.alive(pane) {
+			m.swap(pane)
+			return
+		}
 	}
 }
 
@@ -647,10 +701,12 @@ func (m *Model) summaryPane(id string) string {
 
 // syncPanes reads pane liveness now: the last refresh may not have landed
 // yet (startup) or may be stale (a pane closed since).
-func (m *Model) syncPanes() {
-	if panes, err := m.deps.Tmux.Panes(context.Background()); err == nil {
+func (m *Model) syncPanes() error {
+	panes, err := m.deps.Tmux.Panes(bgctx())
+	if err == nil {
 		m.panes = panes
 	}
+	return err
 }
 
 // display swaps pane into the work slot, recreating the slot when its pane
@@ -671,6 +727,12 @@ func (m *Model) display(pane string) {
 		m.panes[slot] = tmux.PaneInfo{Session: tmux.Main, Summary: true}
 		m.fail(m.deps.Tmux.MarkSummary(ctx, slot))
 	}
+	m.swap(pane)
+}
+
+// swap exchanges an existing work pane with a parked pane.
+func (m *Model) swap(pane string) {
+	ctx := bgctx()
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
