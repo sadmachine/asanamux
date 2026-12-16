@@ -133,6 +133,11 @@ exits 0 in its repo. Step types:
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
 | `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, any other exit fails |
 
+Asanamux sends prompts verbatim after expanding placeholders. For profiles
+shared by Claude Code and Codex, name skills in plain language, such as
+`Use the fuse-dev-push skill to push this ticket branch to dev.` Codex
+reserves leading slash commands for its own commands.
+
 Steps run only when you trigger them, unless `auto = true`. Review opens
 once the ticket has commits and reopens when new commits arrive; `mr`
 opens once every touched repo is pushed. Other steps open when the steps
