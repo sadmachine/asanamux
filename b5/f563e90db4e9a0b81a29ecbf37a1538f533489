@@ -1,0 +1,31 @@
+internal/state/state_test.go
+  s_63e4536c20c473::t_cf3dfadcccc728 125-145
+CHANGELOG.md
+  s_63e4536c20c473::t_984419edb0b1a8 77-80
+internal/ui/steps_test.go
+  s_63e4536c20c473::t_cf3dfadcccc728 151-166
+internal/state/state.go
+  s_63e4536c20c473::t_3cab072737626a 55-63
+internal/ui/steps.go
+  s_63e4536c20c473::t_08aaba2344cac3 215-218,224
+internal/steps/steps.go
+  s_63e4536c20c473::t_6d9a03bbf171a8 160-167
+internal/steps/steps_test.go
+  s_63e4536c20c473::t_cf3dfadcccc728 278-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b5f563e90db4e9a0b81a29ecbf37a1538f533489",
+  "prompts": {},
+  "sessions": {
+    "s_63e4536c20c473": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-79a294a5-3ee0-44da-b244-90cb90f93795",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
