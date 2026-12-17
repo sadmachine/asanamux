@@ -224,8 +224,19 @@ func (m *Model) move(delta int) {
 		}
 		return
 	}
+	m.moveTo(delta, selectable)
+}
+
+func (m *Model) moveTicket(delta int) {
+	current, _ := m.selected()
+	m.moveTo(delta, func(r Row) bool {
+		return r.Kind == TicketRow && r.TicketID != current.TicketID
+	})
+}
+
+func (m *Model) moveTo(delta int, match func(Row) bool) {
 	for i := m.cursor + delta; i >= 0 && i < len(m.rows); i += delta {
-		if ok(i) {
+		if match(m.rows[i]) {
 			m.cursor = i
 			return
 		}
@@ -368,6 +379,10 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	m.status = ""
 	switch m.action(k) {
+	case "prev_ticket":
+		m.moveTicket(-1)
+	case "next_ticket":
+		m.moveTicket(1)
 	case "top":
 		m.cursor = 0
 		m.move(0)

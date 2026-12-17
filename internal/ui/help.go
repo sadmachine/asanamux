@@ -17,6 +17,8 @@ type action struct {
 
 // actions lists every configurable action in help order.
 var actions = []action{
+	{name: "prev_ticket", group: "Move", help: "previous ticket"},
+	{name: "next_ticket", group: "Move", help: "next ticket"},
 	{name: "top", group: "Move", help: "first row"},
 	{name: "bottom", group: "Move", help: "last row"},
 	{name: "filter", group: "Move", help: "filter tickets"},

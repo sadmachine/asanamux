@@ -97,7 +97,8 @@ keeps focus in the sidebar and never starts or resumes a chat.
 
 | Key | Action |
 | --- | --- |
-| `↑`/`↓`, `j`/`k` | move |
+| `↑`/`↓`, `j`/`k` | move one row |
+| `{` / `}` | jump to the previous or next visible ticket from any row |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
@@ -131,11 +132,11 @@ for commits without a body. Press `+` in the sidebar to read the full message.
 In **Extra context**, use the arrow keys to edit text across wrapped and pasted
 lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
 
-Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
