@@ -168,6 +168,12 @@ is unavailable, Codex shows a built-in shortlist. **Default** lets the CLI
 choose. Each agent remembers its last selection. Resuming a chat reuses
 the model you chose when starting it.
 
+Select a stopped chat and press **Enter** to resume it. For Codex, the
+sidebar saves the session ID when the agent source reports the matching
+live tmux pane and directory. With the example config, chats missing an ID
+show **resume · pick session**. Press **Enter** and choose the conversation
+in Codex’s picker for that directory.
+
 Tab to **Agent effort** for `claude` or `codex`. Use the arrow
 keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chats
 start at medium until you choose a level, then remember your last choice.

@@ -68,6 +68,7 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 			rows = agentsrc.Parse(r.Stdout, d.Cfg.Agents.States)
 		}
 	}
+	sessions := map[string]state.Chat{}
 	var refs []prs.TicketRef
 	for i := range msg.state.Tickets {
 		t := &msg.state.Tickets[i]
@@ -76,6 +77,14 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 		}
 		for id, row := range agentsrc.Match(t.Chats, rows) {
 			msg.agents[id] = row
+		}
+		for _, c := range t.Chats {
+			row := msg.agents[c.ID]
+			pane, live := msg.panes[c.Pane]
+			if live && !pane.Dead && c.SessionID == "" && row.SessionID != "" && row.MatchesPane(c) {
+				c.SessionID = row.SessionID
+				sessions[c.ID] = c
+			}
 		}
 		if slow && t.Feedback != nil && t.Feedback.Reply == "" {
 			fail(t.ID+" feedback", d.checkFeedback(ctx, t))
@@ -99,6 +108,24 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 		}
 		if len(ref.Repos) > 0 {
 			refs = append(refs, ref)
+		}
+	}
+	if len(sessions) > 0 {
+		// A concurrent resume may have replaced the pane since the poll.
+		updated, err := d.Store.Update(func(st *state.State) error {
+			for i := range st.Tickets {
+				for j := range st.Tickets[i].Chats {
+					c := &st.Tickets[i].Chats[j]
+					if found, ok := sessions[c.ID]; ok && c.Pane == found.Pane && c.SessionID == "" {
+						c.SessionID = found.SessionID
+					}
+				}
+			}
+			return nil
+		})
+		fail("chat sessions", err)
+		if err == nil {
+			msg.state = updated
 		}
 	}
 	if slow && len(d.Cfg.PullRequests.Commands) > 0 {

@@ -56,8 +56,14 @@ func stateOf(status string, states map[string][]string) string {
 	return Unknown
 }
 
-// Match pairs chats with agent rows, keyed by chat ID: by session id when the
-// chat has one, else by the only unclaimed row whose path is the chat's dir.
+// MatchesPane recognizes tmux pane IDs and ccmux's Codex target format.
+func (r Row) MatchesPane(c state.Chat) bool {
+	return strings.HasPrefix(c.Pane, "%") && r.Provider == c.Provider && r.Path == c.Dir &&
+		(r.Target == c.Pane || c.Provider == "codex" && r.Target == "codex_pane"+strings.TrimPrefix(c.Pane, "%"))
+}
+
+// Match pairs chats by session ID, then by pane, then by directory.
+// Only use a pane or directory when it identifies one unclaimed row.
 func Match(chats []state.Chat, rows []Row) map[string]Row {
 	out := map[string]Row{}
 	claimed := make([]bool, len(rows))
@@ -72,23 +78,28 @@ func Match(chats []state.Chat, rows []Row) map[string]Row {
 			}
 		}
 	}
-	for _, c := range chats {
-		if _, ok := out[c.ID]; ok {
-			continue
-		}
-		found := -1
-		for i, r := range rows {
-			if claimed[i] || r.Path != c.Dir {
+	for _, matches := range []func(Row, state.Chat) bool{
+		Row.MatchesPane,
+		func(r Row, c state.Chat) bool { return r.Path == c.Dir },
+	} {
+		for _, c := range chats {
+			if _, ok := out[c.ID]; ok {
 				continue
 			}
-			if found >= 0 {
-				found = -2
-				break
+			found := -1
+			for i, r := range rows {
+				if claimed[i] || !matches(r, c) {
+					continue
+				}
+				if found >= 0 {
+					found = -2
+					break
+				}
+				found = i
 			}
-			found = i
-		}
-		if found >= 0 {
-			out[c.ID], claimed[found] = rows[found], true
+			if found >= 0 {
+				out[c.ID], claimed[found] = rows[found], true
+			}
 		}
 	}
 	return out
