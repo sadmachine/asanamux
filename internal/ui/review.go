@@ -41,21 +41,21 @@ func (m *Model) reviewKey(action string) tea.Cmd {
 }
 
 // commit finds a ticket's commit and the repo holding it.
-func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, bool) {
+func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, gitfacts.Commit, bool) {
 	for _, r := range m.repos[ticketID] {
 		for _, c := range r.Commits {
 			if c.SHA == sha {
-				return r, true
+				return r, c, true
 			}
 		}
 	}
-	return gitfacts.Repo{}, false
+	return gitfacts.Repo{}, gitfacts.Commit{}, false
 }
 
 // openCommit shows sha in the ticket's Hunk window, reloading it in place
 // when one is already open on the same repo.
 func (m *Model) openCommit(ticketID, sha string) {
-	repo, ok := m.commit(ticketID, sha)
+	repo, _, ok := m.commit(ticketID, sha)
 	if !ok {
 		return
 	}
@@ -64,7 +64,7 @@ func (m *Model) openCommit(ticketID, sha string) {
 	hp := m.hunk[ticketID]
 	pane := hp.pane
 	if !m.alive(pane) || hp.repo != repo.Path {
-		pane = m.liveHunk(ctx, repo.Path)
+		pane = m.liveHunk(ctx, ticketID, repo.Path)
 	}
 	if pane != "" {
 		if m.fail(h.Reload(ctx, pane, sha)) {
@@ -80,6 +80,9 @@ func (m *Model) openCommit(ticketID, sha string) {
 	}
 	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path, sha: sha}
 	m.display(pane)
+	if m.shown == pane {
+		m.showDescription(repo.Path, sha)
+	}
 	// Close the Hunk window for the other repo only once it is off screen.
 	if hp.pane != "" && hp.pane != pane && hp.pane != m.shown {
 		_ = m.deps.Tmux.Kill(ctx, hp.pane)
@@ -88,10 +91,11 @@ func (m *Model) openCommit(ticketID, sha string) {
 
 // liveHunk returns the pane of a Hunk window already open on repo, such as
 // one left from before the sidebar restarted, or "" when there is none.
-func (m *Model) liveHunk(ctx context.Context, repo string) string {
+func (m *Model) liveHunk(ctx context.Context, ticketID, repo string) string {
 	list, _ := review.Hunk{Run: m.deps.Run}.Sessions(ctx)
 	for _, s := range list {
-		if s.Repo == repo && m.alive(s.Pane) {
+		owner := m.panes[s.Pane].Owner
+		if s.Repo == repo && m.alive(s.Pane) && (owner == "" || owner == "work/"+ticketID || owner == "idle/"+ticketID) {
 			return s.Pane
 		}
 	}
@@ -298,7 +302,7 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *noteDialog) paste(_ *Model, text string) { d.text.paste(text) }
 
-func (d *noteDialog) render(width int, sym symbolSet) string {
+func (d *noteDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	if d.place != "" {
 		b.WriteString(muted.Render(truncate(d.place, width)) + "\n")

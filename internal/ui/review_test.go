@@ -201,3 +201,61 @@ func TestNoteBoxLeavesHunkInSight(t *testing.T) {
 		t.Fatalf("view:\n%s", strings.Join(lines, "\n"))
 	}
 }
+
+func TestReviewDescription(t *testing.T) {
+	m, ft, run := reviewModel(t)
+	var preview string
+	size := "90 12"
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		line := strings.Join(c.Argv, " ")
+		switch {
+		case strings.Contains(line, "--format=%b") && strings.Contains(line, "aaaaaaa1"):
+			return cmdrun.Result{Stdout: "  first\n\nsecond\nthird\nlast\n"}, nil
+		case strings.Contains(line, "#{pane_width}"):
+			return cmdrun.Result{Stdout: size}, nil
+		case strings.HasPrefix(line, "tmux split-window -d"):
+			preview = cmdrun.StdinText(c)
+		}
+		return ft.reply(c)
+	}
+	selectRow(t, m, CommitRow, "aaaaaaa1")
+	press(m, "enter")
+	if preview != "\x1b[?25l    first\r\n  \r\n  second" || m.description.ID == "" {
+		t.Fatalf("preview %q, pane %+v", preview, m.description)
+	}
+	old := m.description.ID
+	m.panes[old] = tmuxPaneInfo{Size: "70x1"}
+	m.panes[m.shown] = paneAlive
+	size = "70 8"
+	m.syncDescription()
+	if ft.panes[old] || preview != "\x1b[?25l    first\r\n  " {
+		t.Fatalf("resized preview %q, old pane alive %v", preview, ft.panes[old])
+	}
+	id := m.description.ID
+	press(m, "]")
+	if ft.panes[id] || m.description.ID != "" {
+		t.Fatal("description survived subject-only commit")
+	}
+	press(m, "[")
+	id = m.description.ID
+	press(m, "+")
+	if m.dialog == nil {
+		t.Fatal("missing expanded description")
+	}
+	press(m, "end")
+	if !strings.Contains(m.dialog.render(40, 5, m.sym), "last") {
+		t.Fatal("last line unreachable")
+	}
+	press(m, "esc")
+	m.display("%9")
+	if ft.panes[id] || m.description.ID != "" {
+		t.Fatal("description survived chat switch")
+	}
+}
+
+func TestCommitText(t *testing.T) {
+	got := commitText("\x1b[31mred\x1b[0m\n\n\titem\x07\x1b]52;c;cGFzdGU=\x07")
+	if got != "red\n\n    item" {
+		t.Fatalf("unsafe or damaged commit text %q", got)
+	}
+}

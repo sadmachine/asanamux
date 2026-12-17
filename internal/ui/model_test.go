@@ -29,6 +29,9 @@ import (
 type fakeTmux struct {
 	mu       sync.Mutex
 	panes    map[string]bool // pane id -> alive
+	reader   map[string]string
+	owner    map[string]string
+	visible  map[string]bool
 	failSwap bool
 	hunks    map[string]string // Hunk window pane -> repo
 	summary  map[string]bool   // panes marked as summaries
@@ -42,6 +45,20 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 	defer f.mu.Unlock()
 	line := strings.Join(c.Argv, " ")
 	f.calls = append(f.calls, line)
+	if f.owner == nil {
+		f.owner = map[string]string{}
+	}
+	if f.visible == nil {
+		f.visible = map[string]bool{"%1": true, "%2": true}
+	}
+	for i, arg := range c.Argv {
+		if arg == tmux.OwnerOption {
+			f.owner[c.Argv[i-1]] = c.Argv[i+1]
+		}
+		if arg == "break-pane" {
+			f.visible[c.Argv[i+3]] = false
+		}
+	}
 	switch {
 	case c.Argv[0] == "hunk" && c.Argv[2] == "list":
 		var list []string
@@ -54,6 +71,21 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 	case c.Argv[0] == "/bin/asanamux" && f.checkErr != "":
 		return cmdrun.Result{ExitCode: 1, Stderr: f.checkErr}, nil
 	case c.Argv[0] != "tmux":
+		return cmdrun.Result{}, nil
+	case c.Argv[1] == "list-panes" && c.Argv[2] == "-t":
+		var b strings.Builder
+		for _, id := range slices.Sorted(maps.Keys(f.panes)) {
+			if f.panes[id] && f.visible[id] {
+				fmt.Fprintf(&b, "%s\t%s\n", id, f.reader[id])
+			}
+		}
+		return cmdrun.Result{Stdout: b.String()}, nil
+	case c.Argv[1] == "set-option" && slices.Contains(c.Argv, "@asanamux-reader"):
+		if f.reader == nil {
+			f.reader = map[string]string{}
+		}
+		i := slices.Index(c.Argv, "@asanamux-reader")
+		f.reader[c.Argv[i-1]] = c.Argv[i+1]
 		return cmdrun.Result{}, nil
 	case c.Argv[1] == "set-option" && len(c.Argv) > 5 && c.Argv[5] == "@asanamux-summary":
 		if f.summary == nil {
@@ -78,11 +110,19 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			if f.summary[id] {
 				mark = "1"
 			}
-			b.WriteString(id + "\t" + dead + "\t0\tasanamux\t" + mark + "\n")
+			session := tmux.Park
+			if f.visible[id] {
+				session = tmux.Main
+			}
+			fmt.Fprintf(&b, "%s\t%s\t0\t%s\t%s\t80x24\t@1\t%s\t%s\t\n", id, dead, session, mark, f.owner[id], f.reader[id])
 		}
 		return cmdrun.Result{Stdout: b.String()}, nil
 	case c.Argv[1] == "swap-pane" && (f.failSwap || !f.panes[c.Argv[4]] || !f.panes[c.Argv[6]]):
 		return cmdrun.Result{ExitCode: 1, Stderr: "can't find pane"}, nil
+	case c.Argv[1] == "swap-pane":
+		f.visible[c.Argv[4]], f.visible[c.Argv[6]] = true, false
+	case c.Argv[1] == "join-pane":
+		f.visible[c.Argv[4]] = true
 	case c.Argv[1] == "kill-pane":
 		delete(f.panes, c.Argv[3])
 		return cmdrun.Result{}, nil
@@ -90,6 +130,7 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 		f.next++
 		id := "%" + string(rune('a'+f.next))
 		f.panes[id] = true
+		f.visible[id] = c.Argv[1] == "split-window"
 		return cmdrun.Result{Stdout: id + "\n"}, nil
 	}
 	return cmdrun.Result{}, nil
@@ -120,6 +161,12 @@ func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, 
 	m := New(d)
 	m.shown = "%2"
 	m.apply(d.snapshot(context.Background(), false, nil))
+	row, _ := m.selected()
+	m.active = row.TicketID
+	if ft.panes == nil {
+		ft.panes = map[string]bool{}
+	}
+	ft.owner["%2"] = "work/" + m.active
 	return m, run
 }
 
@@ -170,7 +217,7 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 		group workflow.Group
 	}{
 		{"first", workflow.Waiting}, {"last", workflow.Waiting},
-		{"review", workflow.Working}, {"finished", workflow.DoneGroup},
+		{"review", workflow.WaitingFeedback}, {"finished", workflow.DoneGroup},
 	} {
 		m.st.Tickets = append(m.st.Tickets, state.Ticket{ID: tc.id, Title: tc.id})
 		m.views[tc.id] = workflow.View{Group: tc.group}
@@ -184,7 +231,7 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 			t.Fatalf("want %q on line %d in\n%s", want, row, view)
 		}
 	}
-	check(0, "Working")
+	check(0, "Waiting for feedback")
 	check(4, "Done")
 	check(13, "+ Waiting 2")
 	m.cursor = len(m.rows) - 1
@@ -222,20 +269,124 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 	}
 }
 
-func TestTicketAndSavedDraftPanes(t *testing.T) {
+func installTestReader(t *testing.T) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "asanamate"), []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
+}
+
+func TestTicketJumpsSkipTreesAndFilteredTickets(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{},
+		state.Ticket{ID: "1", Title: "keep first", Profile: "default"},
+		state.Ticket{ID: "2", Title: "hidden", Profile: "default"},
+		state.Ticket{ID: "3", Title: "keep last", Profile: "default"})
+	m.filter = "keep"
+	m.rebuild()
+	for _, tc := range []struct {
+		key, id string
+		kind    RowKind
+	}{
+		{"{", "1", TicketRow},
+		{"l", "1", TicketRow},
+		{"j", "1", StepRow},
+		{"}", "3", TicketRow},
+		{"}", "3", TicketRow},
+		{"l", "3", TicketRow},
+		{"j", "3", StepRow},
+		{"{", "1", TicketRow},
+	} {
+		press(m, tc.key)
+		if r, ok := m.selected(); !ok || r.TicketID != tc.id || r.Kind != tc.kind {
+			t.Fatalf("after %q: got %+v, want ticket %s kind %v", tc.key, r, tc.id, tc.kind)
+		}
+	}
+}
+
+func TestChatFollowsTicketKeepingSidebarFocus(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true, "%4": true, "%5": true}}
+	m, _ := newTestModel(t, ft,
+		state.Ticket{ID: "1", Chats: []state.Chat{{ID: "first", Pane: "%2"}}},
+		state.Ticket{ID: "2", Chats: []state.Chat{
+			{ID: "waiting", Pane: "%3"}, {ID: "newer", Pane: "%4"}, {ID: "closed", Pane: "%5"},
+		}},
+		state.Ticket{ID: "3", Chats: []state.Chat{{ID: "stopped", Pane: "%6", SessionID: "resume"}}})
+	m.agents["waiting"] = agentsrc.Row{State: agentsrc.Waiting}
+	press(m, "}")
+	if m.shown != "%3" {
+		t.Fatalf("waiting chat: shown %q", m.shown)
+	}
+	press(m, "{")
+	if m.shown != "%2" {
+		t.Fatalf("return to first chat: shown %q", m.shown)
+	}
+	delete(m.agents, "waiting")
+	delete(ft.panes, "%5") // closed since the last snapshot
+	press(m, "h")
+	press(m, "j")
+	if m.shown != "%3" {
+		t.Fatalf("restored chat: shown %q", m.shown)
+	}
+	press(m, "}")
+	if m.shown != m.summary["3"] || len(ft.called("tmux swap-pane")) != 4 || len(ft.called("tmux select-pane")) != 0 {
+		t.Fatalf("expected four swaps without moving focus: %v", ft.calls)
+	}
+}
+
+func TestTicketJumpReplacesSummary(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true}, summary: map[string]bool{"%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1"}, state.Ticket{ID: "2", Chats: []state.Chat{{ID: "live", Pane: "%3"}}})
+	press(m, "}")
+	if m.shown != "%3" || ft.panes["%2"] {
+		t.Fatalf("old summary: %v", ft.calls)
+	}
+}
+
+func TestTicketSplitsSurviveSwitchAndReload(t *testing.T) {
+	installTestReader(t)
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%7": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"}, state.Ticket{ID: "73"})
+	ft.visible["%7"] = true // manual split
+	press(m, "T")
+	reader := m.reader.ID
+	press(m, "}")
+	if ft.visible[reader] || ft.visible["%7"] || m.reader.ID != "" {
+		t.Fatal("previous splits still visible")
+	}
+	press(m, "T")
+	other := m.reader.ID
+	m = New(m.deps)
+	m.Update(m.deps.snapshot(context.Background(), false, nil))
+	if m.shown != "%2" || m.reader.ID != reader || !ft.visible["%7"] || ft.visible[other] {
+		t.Fatalf("reload: %v", ft.calls)
+	}
+	delete(ft.panes, reader)
+	press(m, "}")
+	if m.reader.ID != other {
+		t.Fatal("lost second reader")
+	}
+	press(m, "{")
+	if m.reader.ID != "" {
+		t.Fatal("reopened manually closed reader")
+	}
+}
+
+func TestTicketAndSavedDraftPanes(t *testing.T) {
+	installTestReader(t)
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
-	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"})
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"}, state.Ticket{ID: "73"})
 	press(m, "T")
 	m.Update(pollMsg{drafts: []string{"73"}})
 	m.Update(pollMsg{})
-	calls := ft.called("tmux split-window")
-	if len(calls) != 2 || !strings.HasSuffix(calls[0], "asanamate read 42") || !strings.HasSuffix(calls[1], "asanamate read --comment 73") || !strings.Contains(calls[1], "-t %2 ") {
-		t.Fatalf("splits: %v", calls)
+	if ft.visible["%c"] || ft.owner["%c"] != "split/73" {
+		t.Fatal("draft on wrong ticket")
+	}
+	press(m, "T")
+	press(m, "}")
+	if ft.panes["%b"] || !ft.visible["%c"] {
+		t.Fatalf("draft missing: %v", ft.calls)
 	}
 }
 
@@ -244,6 +395,10 @@ func press(m *Model, key string) {
 	switch key {
 	case "enter":
 		msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "up":
+		msg = tea.KeyPressMsg{Code: tea.KeyUp}
+	case "left":
+		msg = tea.KeyPressMsg{Code: tea.KeyLeft}
 	case "down":
 		msg = tea.KeyPressMsg{Code: tea.KeyDown}
 	case "esc":
@@ -810,7 +965,7 @@ func TestSidebarFocusAndOverrides(t *testing.T) {
 }
 
 func TestSidebarFoldsTreeWithoutShiftingNextTicket(t *testing.T) {
-	m, _ := newTestModel(t, &fakeTmux{})
+	m, _ := newTestModel(t, &fakeTmux{panes: map[string]bool{"%9": true}})
 	m.width, m.height = 27, 6
 	now := time.Now()
 	m.deps.Now = func() time.Time { return now }
