@@ -7,7 +7,9 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 )
 
@@ -41,11 +43,81 @@ func TestNextStartsFirstAvailable(t *testing.T) {
 	}
 }
 
-func TestNextWithChatStepOnlySaysSo(t *testing.T) {
+func TestNextWithoutChatSuggestsStartingOne(t *testing.T) {
 	m, _ := stepModel(t, nil)
 	_, cmd := m.Update(tea.KeyPressMsg{Code: 'n', Text: "n"})
 	if cmd != nil || !strings.Contains(m.status, "fix") {
 		t.Fatalf("status %q", m.status)
+	}
+}
+
+func devPushModel(t *testing.T) (*Model, *fakeTmux, *cmdrun.Fake) {
+	t.Helper()
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, run := newTestModel(t, ft, state.Ticket{
+		ID: "42", Profile: "p", Reviewed: []string{"a"},
+		Steps: map[string]state.StepState{"review": {Status: "done"}},
+		Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}},
+	})
+	m.deps.Cfg.Profiles = []config.Profile{{Name: "p", Steps: []config.Step{
+		{Type: "chat", Name: "fix"}, {Type: "review"},
+		{Type: "agent", Name: "dev push", Prompt: "/fuse-dev-push"},
+	}}}
+	m.repos["42"] = []gitfacts.Repo{{Commits: []gitfacts.Commit{{SHA: "a"}}}}
+	m.evaluate()
+	selectRow(t, m, StepRow, "dev push")
+	press(m, "n")
+	if m.dialog == nil || !strings.Contains(m.dialog.render(80, m.sym), "Mark fix done and start dev push?") {
+		t.Fatalf("missing confirmation: %v", m.dialog)
+	}
+	return m, ft, run
+}
+
+func TestConfirmFixStartsDevPushInFixChat(t *testing.T) {
+	m, ft, run := devPushModel(t)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("no start command")
+	}
+	m.Update(cmd())
+	s, _ := m.deps.Store.Load()
+	steps := s.Ticket("42").Steps
+	if steps["fix"].Status != "done" || steps["dev push"].Status != "running" {
+		t.Fatalf("steps %v, status %q", steps, m.status)
+	}
+	var load cmdrun.Cmd
+	for _, c := range run.Recorded() {
+		if len(c.Argv) > 1 && c.Argv[1] == "load-buffer" {
+			load = c
+		}
+	}
+	if got := cmdrun.StdinText(load); got != "/fuse-dev-push" || len(ft.called("tmux paste-buffer -p -d -b asanamux-%9 -t %9")) != 1 {
+		t.Fatalf("prompt %q, calls %v", got, ft.calls)
+	}
+}
+
+func TestCancelFixLeavesStepsUnchanged(t *testing.T) {
+	m, ft, _ := devPushModel(t)
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	s, _ := m.deps.Store.Load()
+	if m.dialog != nil || cmd != nil || len(ft.called("tmux paste-buffer")) != 0 {
+		t.Fatal("cancel did not close cleanly")
+	}
+	for _, ticket := range []*state.Ticket{m.ticket("42"), s.Ticket("42")} {
+		if len(ticket.Steps) != 1 || ticket.Steps["review"].Status != "done" {
+			t.Fatalf("cancel changed steps: %v", ticket.Steps)
+		}
+	}
+}
+
+func TestConfirmFixRechecksReviewBeforeDevPush(t *testing.T) {
+	m, _, _ := devPushModel(t)
+	// A new commit arrives while the confirmation is open.
+	m.repos["42"][0].Commits = append(m.repos["42"][0].Commits, gitfacts.Commit{SHA: "b"})
+	m.evaluate()
+	_, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+	if cmd != nil || m.views["42"].Stage != "review" || m.ticket("42").Steps["dev push"].Status != "" {
+		t.Fatalf("expected review to block dev push: %v", m.views["42"])
 	}
 }
 

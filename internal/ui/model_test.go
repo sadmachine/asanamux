@@ -27,6 +27,7 @@ import (
 type fakeTmux struct {
 	mu       sync.Mutex
 	panes    map[string]bool // pane id -> alive
+	reader   map[string]string
 	failSwap bool
 	hunks    map[string]string // Hunk window pane -> repo
 	summary  map[string]bool   // panes marked as summaries
@@ -52,6 +53,21 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 	case c.Argv[0] == "/bin/asanamux" && f.checkErr != "":
 		return cmdrun.Result{ExitCode: 1, Stderr: f.checkErr}, nil
 	case c.Argv[0] != "tmux":
+		return cmdrun.Result{}, nil
+	case c.Argv[1] == "list-panes" && c.Argv[2] == "-t":
+		var b strings.Builder
+		for _, id := range slices.Sorted(maps.Keys(f.panes)) {
+			if f.panes[id] {
+				fmt.Fprintf(&b, "%s\t%s\n", id, f.reader[id])
+			}
+		}
+		return cmdrun.Result{Stdout: b.String()}, nil
+	case c.Argv[1] == "set-option" && slices.Contains(c.Argv, "@asanamux-reader"):
+		if f.reader == nil {
+			f.reader = map[string]string{}
+		}
+		i := slices.Index(c.Argv, "@asanamux-reader")
+		f.reader[c.Argv[i-1]] = c.Argv[i+1]
 		return cmdrun.Result{}, nil
 	case c.Argv[1] == "set-option" && len(c.Argv) > 5 && c.Argv[5] == "@asanamux-summary":
 		if f.summary == nil {
@@ -160,12 +176,63 @@ func TestWaitingSection(t *testing.T) {
 	}
 }
 
-func TestTicketAndSavedDraftPanes(t *testing.T) {
+func installTestReader(t *testing.T) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "asanamate"), []byte("#!/bin/sh\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
+}
+
+func TestTicketToggleAndFollow(t *testing.T) {
+	installTestReader(t)
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"}, state.Ticket{ID: "73"})
+	press(m, "T")
+	press(m, "right")
+	press(m, "left")
+	press(m, "down")
+	calls := ft.called("tmux respawn-pane")
+	if len(calls) != 1 || !strings.HasSuffix(calls[0], "asanamate read 73") || ft.reader["%b"] != "73" {
+		t.Fatalf("follow: %v", ft.calls)
+	}
+	press(m, "T")
+	press(m, "up")
+	if ft.panes["%b"] || len(ft.called("tmux split-window")) != 1 || len(ft.called("tmux respawn-pane")) != 1 {
+		t.Fatalf("closed: %v", ft.calls)
+	}
+	press(m, "T")
+	delete(ft.panes, "%c") // q in the reader
+	press(m, "down")
+	if len(ft.called("tmux split-window")) != 2 || len(ft.called("tmux respawn-pane")) != 1 {
+		t.Fatalf("manual close: %v", ft.calls)
+	}
+	press(m, "T")
+	if !ft.panes["%d"] || ft.reader["%d"] != "73" {
+		t.Fatalf("reopen: %v", ft.calls)
+	}
+}
+
+func TestReloadFindsTicketReader(t *testing.T) {
+	installTestReader(t)
+	ft := &fakeTmux{
+		panes:  map[string]bool{"%1": true, "%2": true, "%3": true},
+		reader: map[string]string{"%2": "73"},
+	}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"})
+	for _, cmd := range m.Init()().(tea.BatchMsg) {
+		if msg, ok := cmd().(workPaneMsg); ok {
+			m.Update(msg)
+		}
+	}
+	if m.shown != "%3" || ft.reader["%2"] != "42" || len(ft.called("tmux split-window")) != 0 {
+		t.Fatalf("work %s, reader %v", m.shown, ft.reader)
+	}
+}
+
+func TestTicketAndSavedDraftPanes(t *testing.T) {
+	installTestReader(t)
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"})
 	press(m, "T")
@@ -175,6 +242,10 @@ func TestTicketAndSavedDraftPanes(t *testing.T) {
 	if len(calls) != 2 || !strings.HasSuffix(calls[0], "asanamate read 42") || !strings.HasSuffix(calls[1], "asanamate read --comment 73") || !strings.Contains(calls[1], "-t %2 ") {
 		t.Fatalf("splits: %v", calls)
 	}
+	press(m, "T")
+	if ft.panes["%b"] || !ft.panes["%c"] {
+		t.Fatalf("toggle should leave draft open: %v", ft.panes)
+	}
 }
 
 func press(m *Model, key string) {
@@ -182,6 +253,10 @@ func press(m *Model, key string) {
 	switch key {
 	case "enter":
 		msg = tea.KeyPressMsg{Code: tea.KeyEnter}
+	case "up":
+		msg = tea.KeyPressMsg{Code: tea.KeyUp}
+	case "left":
+		msg = tea.KeyPressMsg{Code: tea.KeyLeft}
 	case "down":
 		msg = tea.KeyPressMsg{Code: tea.KeyDown}
 	case "esc":
