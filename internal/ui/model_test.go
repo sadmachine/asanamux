@@ -1037,19 +1037,39 @@ func TestStaleSnapshotPreservesNewerSelection(t *testing.T) {
 }
 
 func TestCustomTicketReaders(t *testing.T) {
-	ft := &fakeTmux{}
-	m, _ := newTestModel(t, ft, state.Ticket{ID: "OPS-42"})
-	m.deps.Cfg.Ticket.Read = []string{"/bin/echo", "ticket", "{id}"}
-	m.deps.Cfg.Comment.Review = []string{"/bin/echo", "draft", "--key={id}"}
-	for _, tc := range []struct {
-		comment bool
-		want    string
-	}{{false, "/bin/echo ticket OPS-42"}, {true, "/bin/echo draft --key=OPS-42"}} {
-		if err := m.openTicket("OPS-42", tc.comment); err != nil {
-			t.Fatal(err)
-		}
-		if got := ft.called("tmux split-window"); len(got) == 0 || !strings.HasSuffix(got[len(got)-1], tc.want) {
-			t.Fatalf("want %s, got %v", tc.want, got)
-		}
+	for _, name := range []string{"visible", "parked"} {
+		t.Run(name, func(t *testing.T) {
+			ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+			m, _ := newTestModel(t, ft, state.Ticket{ID: "OPS-42"}, state.Ticket{ID: "OPS-73"})
+			m.deps.Cfg.Ticket.Read = []string{"/bin/echo", "ticket", "{id}"}
+			m.deps.Cfg.Comment.Review = []string{"/bin/echo", "draft", "--key={id}"}
+
+			press(m, "T")
+			reader := m.reader.ID
+			if got := ft.called("tmux split-window"); reader == "" || len(got) != 1 || !strings.HasSuffix(got[0], "/bin/echo ticket OPS-42") {
+				t.Fatalf("opening reader: %v", got)
+			}
+			parked := name == "parked"
+			if parked {
+				press(m, "}")
+			}
+			m.Update(pollMsg{drafts: []string{"OPS-42"}})
+			if got := ft.called("tmux respawn-pane -k -t " + reader); len(got) != 1 || !strings.HasSuffix(got[0], "/bin/echo draft --key=OPS-42") {
+				t.Fatalf("reloading reader: %v", got)
+			}
+			if len(ft.called("tmux split-window")) != 1 || ft.visible[reader] == parked {
+				t.Fatalf("draft changed layout: %v", ft.calls)
+			}
+			if focused := len(ft.called("tmux select-pane -t "+reader)) > 0; focused == parked {
+				t.Fatalf("unexpected draft focus: %v", ft.calls)
+			}
+			if parked {
+				press(m, "{")
+			}
+			press(m, "T")
+			if !ft.visible[reader] || ft.reader[reader] != "" {
+				t.Fatal("reader toggle must leave draft editor open")
+			}
+		})
 	}
 }
