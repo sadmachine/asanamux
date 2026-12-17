@@ -575,6 +575,25 @@ func (m *Model) syncReader() error {
 	return err
 }
 
+func (m *Model) draftReader(id string, parked bool) (string, error) {
+	if err := m.syncPanes(); err != nil {
+		return "", err
+	}
+	for pane, info := range m.panes {
+		if info.Dead || info.ReaderTicket != id {
+			continue
+		}
+		if parked {
+			if info.Session == tmux.Park && info.Owner == "split/"+id {
+				return pane, nil
+			}
+		} else if info.Session == tmux.Main && info.Window == m.panes[m.deps.SidebarPane].Window {
+			return pane, nil
+		}
+	}
+	return "", nil
+}
+
 func (m *Model) openTicket(id string, comment bool) error {
 	if err := state.ValidID(id); err != nil {
 		return err
@@ -593,6 +612,25 @@ func (m *Model) openTicket(id string, comment bool) error {
 	ctx, client := bgctx(), m.deps.Tmux
 	park := comment && id != m.active
 	var pane string
+	if comment {
+		pane, err = m.draftReader(id, park)
+		if err != nil {
+			return err
+		}
+		if pane != "" {
+			// Clear the toggle marker before T can close a draft editor.
+			if err := client.SetOptions(ctx, tmux.Option{Flags: "-p", Target: pane, Name: tmux.ReaderOption, Value: ""}); err != nil {
+				return err
+			}
+			if m.reader.ID == pane {
+				m.reader = tmux.WindowPane{}
+			}
+			if err := client.Respawn(ctx, pane, spec); err != nil || park {
+				return err
+			}
+			return client.Focus(ctx, pane)
+		}
+	}
 	if park {
 		pane, err = client.NewParkedPane(ctx, spec)
 	} else {

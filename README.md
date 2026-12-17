@@ -224,7 +224,7 @@ exits 0 in its repo. Step types:
 | `review` | lists every commit across the touched repos for Hunk | every commit is reviewed |
 | `agent` | sends `prompt` to the newest fix chat (or starts one) and presses Enter | `check` exits 0 (checked every minute) |
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
-| `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
+| `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and reloads the ticket’s existing reader for review, opening a new pane if needed | the draft is saved |
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
 | `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, other exits retry automatically with `auto = true` |
 
