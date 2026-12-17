@@ -196,6 +196,8 @@ func (s *Summary) stepNote(t *state.Ticket, sv workflow.StepView) string {
 			return "running · " + age(m.deps.Now().Sub(at))
 		}
 		return "running"
+	case sv.Type == config.StepMR && sv.Status == workflow.Failed:
+		return m.keys("show") + " details"
 	case sv.Detail != "":
 		return sv.Detail
 	case sv.Type == config.StepReview && sv.Status != workflow.Pending:
@@ -224,9 +226,13 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 		a.action = "archive"
 	}
 	labels := map[string]string{"show": "open the chat", "next": "run the step", "review": "open in Hunk",
-		"chat": "new chat", "ticket": "open the ticket", "archive": "archive"}
+		"chat": "new chat", "ticket": "open the ticket", "archive": "archive", "feedback": "clear feedback wait"}
 	var hints []string
-	for _, action := range []string{a.action, "chat", "ticket"} {
+	actions := []string{a.action, "chat", "ticket"}
+	if t.Feedback != nil && t.Feedback.Reply != "" {
+		actions = append(actions, "feedback")
+	}
+	for _, action := range actions {
 		if k := m.firstKey(action); k != "" && !slices.ContainsFunc(hints, func(h string) bool { return strings.HasSuffix(h, labels[action]) }) {
 			hints = append(hints, keyHints(m.sym, k, labels[action]))
 		}
@@ -277,7 +283,7 @@ func (s *Summary) commitsCard(t *state.Ticket) string {
 	for _, r := range m.repos[t.ID] {
 		for _, c := range r.Commits {
 			sha := viewing.Render(c.SHA[:min(7, len(c.SHA))])
-			label := muted.Render(" · " + m.repoLabel(t, r.Rel))
+			label := muted.Render(" · " + repoName(t, r.Rel))
 			switch {
 			case slices.Contains(t.Reviewed, c.SHA):
 				fmt.Fprintf(&b, "\n%s %s %s%s", okStyle.Render(m.sym.done), sha, struck.Render(c.Subject), label)
@@ -340,7 +346,11 @@ func (s *Summary) mergeCard(t *state.Ticket) string {
 	m := s.m
 	var lines []string
 	for _, key := range slices.Sorted(maps.Keys(t.Steps)) {
-		links := t.Steps[key].Links
+		step := t.Steps[key]
+		if sv, _, ok := m.stepView(t.ID, key); ok && sv.Type == config.StepMR && sv.Status == workflow.Failed {
+			lines = append(lines, errStyle.Render("Select "+key+" and press "+m.keys("show")+" for failure details."), step.Detail)
+		}
+		links := step.Links
 		for _, rel := range slices.Sorted(maps.Keys(links)) {
 			lines = append(lines, viewing.Render(cmp.Or(m.repoLabel(t, rel), rel))+" "+accent.UnsetBold().Render(links[rel]))
 		}

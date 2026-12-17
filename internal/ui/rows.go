@@ -33,24 +33,25 @@ type Row struct {
 }
 
 var groupNames = map[workflow.Group]string{
-	workflow.NeedsYou:  "Needs you",
-	workflow.Working:   "Working",
-	workflow.Waiting:   "Waiting",
-	workflow.DoneGroup: "Done",
+	workflow.NeedsYou:        "Needs you",
+	workflow.Working:         "Working",
+	workflow.Waiting:         "Waiting",
+	workflow.WaitingFeedback: "Waiting for feedback",
+	workflow.DoneGroup:       "Done",
 }
 
 // BuildRows lays out the sidebar: groups in order, then each expanded ticket
 // with its visible steps, each step followed by the chats of the same kind
 // and, for an open review step, the commits. Chats no visible step claims
 // follow under a chats header. A ticket missing from expanded is expanded
-// unless it is done. Waiting starts folded.
+// unless it is done or waiting for feedback. Waiting starts folded.
 func BuildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo) []Row {
 	return buildRows(tickets, views, expanded, repos, false)
 }
 
 func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, waitingOpen bool) []Row {
 	var rows []Row
-	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.Waiting, workflow.DoneGroup} {
+	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.Waiting, workflow.WaitingFeedback, workflow.DoneGroup} {
 		header := -1
 		for _, t := range tickets {
 			v := views[t.ID]
@@ -68,7 +69,7 @@ func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 			rows = append(rows, Row{Kind: TicketRow, TicketID: t.ID})
 			open, ok := expanded[t.ID]
 			if !ok {
-				open = g != workflow.DoneGroup
+				open = g != workflow.DoneGroup && g != workflow.WaitingFeedback
 			}
 			if open {
 				rows = append(rows, ticketTree(t, v, repos[t.ID])...)
