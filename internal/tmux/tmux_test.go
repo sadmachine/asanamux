@@ -57,7 +57,7 @@ func TestPasteWithoutEnter(t *testing.T) {
 
 func TestPanesParses(t *testing.T) {
 	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
-		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\t80x24\n%4\t0\t\tasanamux\t1\t90x30\n"}, nil
+		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\t80x24\t@1\t\t\t\n%4\t0\t\tasanamux\t1\t90x30\t@2\t\t\t\n"}, nil
 	}}
 	got, err := (Client{Run: f}).Panes(context.Background())
 	if err != nil {

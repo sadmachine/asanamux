@@ -64,7 +64,7 @@ func (m *Model) openCommit(ticketID, sha string) {
 	hp := m.hunk[ticketID]
 	pane := hp.pane
 	if !m.alive(pane) || hp.repo != repo.Path {
-		pane = m.liveHunk(ctx, repo.Path)
+		pane = m.liveHunk(ctx, ticketID, repo.Path)
 	}
 	if pane != "" {
 		if m.fail(h.Reload(ctx, pane, sha)) {
@@ -91,10 +91,11 @@ func (m *Model) openCommit(ticketID, sha string) {
 
 // liveHunk returns the pane of a Hunk window already open on repo, such as
 // one left from before the sidebar restarted, or "" when there is none.
-func (m *Model) liveHunk(ctx context.Context, repo string) string {
+func (m *Model) liveHunk(ctx context.Context, ticketID, repo string) string {
 	list, _ := review.Hunk{Run: m.deps.Run}.Sessions(ctx)
 	for _, s := range list {
-		if s.Repo == repo && m.alive(s.Pane) {
+		owner := m.panes[s.Pane].Owner
+		if s.Repo == repo && m.alive(s.Pane) && (owner == "" || owner == "work/"+ticketID || owner == "idle/"+ticketID) {
 			return s.Pane
 		}
 	}

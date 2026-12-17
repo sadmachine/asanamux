@@ -13,8 +13,9 @@ import (
 )
 
 type stepStartedMsg struct {
-	pane string
-	err  error
+	ticketID string
+	pane     string
+	err      error
 }
 
 type pollMsg struct {
@@ -85,7 +86,7 @@ func (m *Model) startStep(ticketID, key, target string) tea.Cmd {
 	r := m.stepRunner()
 	return func() tea.Msg {
 		pane, err := r.Start(context.Background(), ticketID, key, target)
-		return stepStartedMsg{pane, err}
+		return stepStartedMsg{ticketID, pane, err}
 	}
 }
 
@@ -96,7 +97,7 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 	m.status = ""
 	if msg.pane != "" {
 		m.panes[msg.pane] = paneAlive
-		m.showFocused(msg.pane)
+		m.startedPane(msg.ticketID, msg.pane)
 	}
 	return m.refresh()
 }

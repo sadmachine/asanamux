@@ -268,8 +268,9 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 }
 
 type chatStartedMsg struct {
-	chat state.Chat
-	err  error
+	ticketID string
+	chat     state.Chat
+	err      error
 }
 
 func (m *Model) starter() chat.Starter {
@@ -303,7 +304,7 @@ func (m *Model) startChat(r chat.StartRequest) tea.Cmd {
 	s := m.starter()
 	return func() tea.Msg {
 		c, err := s.Start(bgctx(), r)
-		return chatStartedMsg{c, err}
+		return chatStartedMsg{r.TicketID, c, err}
 	}
 }
 
@@ -312,7 +313,7 @@ func (m *Model) resumeChat(ticketID, chatID string) tea.Cmd {
 	s := m.starter()
 	return func() tea.Msg {
 		c, err := s.Resume(bgctx(), ticketID, chatID)
-		return chatStartedMsg{c, err}
+		return chatStartedMsg{ticketID, c, err}
 	}
 }
 
@@ -323,6 +324,6 @@ func (m *Model) chatStarted(msg chatStartedMsg) tea.Cmd {
 	}
 	m.status = ""
 	m.panes[msg.chat.Pane] = paneAlive
-	m.showFocused(msg.chat.Pane)
+	m.startedPane(msg.ticketID, msg.chat.Pane)
 	return m.refresh()
 }

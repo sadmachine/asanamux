@@ -83,6 +83,18 @@ tree; each chat sits under the step named after its kind, other chats
 follow under `chats`, and an open review lists its commits, the next one
 to read marked.
 
+Switching tickets parks the current work pane and all splits in the sidebar
+window, including manual tmux splits, ticket readers, and draft editors.
+Return to restore the ticket’s work pane, split positions, sizes, and
+sidebar width. If splits were added or closed while parked, the remaining
+splits open side by side with the commit description below the work pane.
+Manually closed splits stay closed. Pane links survive sidebar reloads
+for the life of the tmux server.
+
+If no saved work pane is available, the sidebar shows the chat needing
+attention, then the newest live chat, or the ticket summary. Browsing
+keeps focus in the sidebar and never starts or resumes a chat.
+
 | Key | Action |
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move |
@@ -90,7 +102,7 @@ to read marked.
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
-| `T` | toggle the ticket reader beside the work pane. It follows the highlighted ticket with `asanamate read <id>` (requires a numeric Asana ID) |
+| `T` | toggle the highlighted ticket’s own reader beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the selected step when it is ready, else the ticket's next ready step |
 | `x` | mark the selected step done, skipped, or back to computed |
