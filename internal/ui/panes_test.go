@@ -91,14 +91,13 @@ func TestIntegrationTicketPanes(t *testing.T) {
 func TestLateStepStaysWithTicket(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"}, state.Ticket{ID: "73"})
-	press(m, "h")
-	press(m, "j")
+	press(m, "}")
 	shown := m.shown
 	m.Update(stepStartedMsg{ticketID: "42", pane: "%3"})
 	if m.shown != shown || ft.visible["%3"] {
 		t.Fatal("late step took over another ticket")
 	}
-	press(m, "k")
+	press(m, "{")
 	if m.shown != "%3" {
 		t.Fatalf("lost step: %v", ft.calls)
 	}

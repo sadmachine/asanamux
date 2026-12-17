@@ -52,7 +52,7 @@ func (m *Model) sidebarView() string {
 		return strings.Join(append([]string{m.emptyView(room)}, foot...), "\n")
 	}
 	shown := make([]string, room)
-	i := slices.IndexFunc(lines, func(l line) bool { return m.rows[l.row].waitingHeader() })
+	i := slices.IndexFunc(lines, func(l line) bool { return l.row >= 0 && m.rows[l.row].waitingHeader() })
 	if i >= 0 && room > 1 {
 		// Waiting grows upward into unused space. When both lists are
 		// long, share the sidebar and scroll each independently.
@@ -79,6 +79,14 @@ func (m *Model) sidebarView() string {
 func (m *Model) lines() []line {
 	var out []line
 	for i, r := range m.rows {
+		if i > 0 {
+			switch {
+			case r.Kind == GroupHeader && !r.waitingHeader():
+				out = append(out, line{row: -1})
+			case r.Kind == TicketRow && m.rows[i-1].Kind != GroupHeader:
+				out = append(out, line{border.Render(strings.Repeat(m.sym.rule, m.width)), -1})
+			}
+		}
 		sel := i == m.cursor && selectable(r)
 		for _, text := range m.renderRow(r, sel) {
 			text = truncate(text, m.width)
@@ -226,10 +234,11 @@ func (m *Model) spread(left, right string) string {
 // attention is why a ticket is where it is: the glyph that leads its row,
 // the line under its title, and the action that answers it.
 type attention struct {
-	glyph  string
-	text   string
-	action string // a key action name, or ""
-	chat   string // the chat enter opens instead of the summary, if any
+	glyph   string
+	text    string
+	elapsed string
+	action  string // a key action name, or ""
+	chat    string // the chat enter opens instead of the summary, if any
 }
 
 // attention reads a ticket's state into the reason its row shows.
@@ -324,14 +333,17 @@ func (m *Model) workingAttention(t *state.Ticket, v workflow.View) attention {
 			return attention{glyph: glyph, text: text}
 		}
 	}
-	text := muted.Render(v.Stage)
+	a := attention{glyph: working.Render(m.sym.spinner(m.spin)), text: muted.Render(v.Stage)}
 	for _, c := range t.Chats {
 		if m.alive(c.Pane) && m.agents[c.ID].State == agentsrc.Working {
-			text = working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
+			a.text = working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
+			if !c.Created.IsZero() {
+				a.elapsed = age(m.deps.Now().Sub(c.Created))
+			}
 			break
 		}
 	}
-	return attention{glyph: working.Render(m.sym.spinner(m.spin)), text: text}
+	return a
 }
 
 // renderTicket draws a ticket's title line and, unless it is done, the
@@ -358,11 +370,13 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 	if len(v.Labels) > 0 {
 		text += muted.Render(" · " + strings.Join(v.Labels, " + "))
 	}
-	key := ""
+	right := ""
 	if k := m.firstKey(a.action); k != "" {
-		key = chip.Render(" " + m.sym.key(k) + " ")
+		right = chip.Render(" " + m.sym.key(k) + " ")
+	} else if a.elapsed != "" {
+		right = muted.Render(a.elapsed)
 	}
-	return []string{head, m.spread("   "+text, key)}
+	return []string{head, m.spread(mark+"  "+text, right)}
 }
 
 // pipeline draws one cell per visible step: done, the current stage,

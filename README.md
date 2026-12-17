@@ -85,8 +85,13 @@ collapsed. Failed checks and merge conflicts move to **Needs you**.
 Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
-with the key that answers it. An expanded ticket lists its steps as a
-tree; each chat sits under the step named after its kind, other chats
+with the key that answers it. Working chats show their age on the right.
+A thin line separates tickets within each group.
+
+The selected ticket shows its tree while you move through its rows.
+Moving to another ticket folds the previous tree. Press `l` to keep a tree
+open or `h` to keep it folded for the rest of the session. Each chat sits
+under the step named after its kind, other chats
 follow under `chats`, and an open review lists each commit with its repo name
 and marks the next one to read.
 
@@ -132,12 +137,12 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
+In **Extra context**, use the arrow keys to edit text across wrapped and pasted
+lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
+
 During review, Hunk shows the subject. The description appears below the diff
 and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
 for commits without a body. Press `+` in the sidebar to read the full message.
-
-In **Extra context**, use the arrow keys to edit text across wrapped and pasted
-lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
 
 Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,

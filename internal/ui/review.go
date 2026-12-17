@@ -120,7 +120,9 @@ func (m *Model) openReview(ticketID string) {
 			break
 		}
 	}
-	m.expanded[ticketID] = true
+	if !m.expanded[ticketID] {
+		delete(m.expanded, ticketID)
+	}
 	m.rebuild()
 	for i, r := range m.rows {
 		if r.Kind == CommitRow && r.TicketID == ticketID && r.SHA == pick.Commit.SHA {

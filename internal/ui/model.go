@@ -174,7 +174,8 @@ func (m *Model) rebuild() {
 	if old < len(m.rows) {
 		cur = m.rows[old]
 	}
-	m.rows = buildRows(m.matching(), m.views, m.expanded, m.repos, m.waitingOpen)
+	tickets := m.matching()
+	m.rows = buildRows(tickets, m.views, m.expanded, m.repos, cur.TicketID, m.waitingOpen)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
@@ -189,6 +190,10 @@ func (m *Model) rebuild() {
 	}
 	m.cursor = max(0, min(old, len(m.rows)-1))
 	m.move(0)
+	if r, ok := m.selected(); ok && r.TicketID != cur.TicketID {
+		// The fallback row is a different ticket. Its tree starts below it.
+		m.rows = buildRows(tickets, m.views, m.expanded, m.repos, r.TicketID, m.waitingOpen)
+	}
 }
 
 // matching lists the tickets the filter lets through, all of them when it
@@ -239,7 +244,20 @@ func (m *Model) moveTicket(delta int) {
 func (m *Model) moveTo(delta int, match func(Row) bool) {
 	for i := m.cursor + delta; i >= 0 && i < len(m.rows); i += delta {
 		if match(m.rows[i]) {
+			old := m.rows[m.cursor].TicketID
 			m.cursor = i
+			if m.rows[i].TicketID != old {
+				m.rebuild()
+				// Each removed tree row occupied one line above the new
+				// selection. Keep its screen position when space permits.
+				if delta > 0 && m.cursor < i {
+					offset := &m.offset
+					if m.views[old].Group == workflow.Waiting {
+						offset = &m.waitingOffset
+					}
+					*offset = max(0, *offset-(i-m.cursor))
+				}
+			}
 			return
 		}
 	}
@@ -392,9 +410,13 @@ func (m *Model) key(k string) tea.Cmd {
 	case "top":
 		m.cursor = 0
 		m.move(0)
+		m.rebuild()
 	case "bottom":
 		m.cursor = max(0, len(m.rows)-1)
 		m.move(0)
+		m.rebuild()
+		// Focusing the last ticket may have revealed more rows.
+		m.cursor = max(0, len(m.rows)-1)
 	case "filter":
 		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
