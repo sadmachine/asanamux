@@ -166,7 +166,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	switch r.Kind {
 	case GroupHeader:
 		style := working.Render
-		prefix := border.Render(strings.Repeat(m.sym.rule, 2))
+		prefix := border.Render(strings.Repeat(m.sym.sectionRule, 2))
 		switch r.Text {
 		case groupNames[workflow.NeedsYou]:
 			style = warn.Render
@@ -181,7 +181,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 			}
 		}
 		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
-		return []string{head + border.Render(strings.Repeat(m.sym.rule, max(0, m.width-lipgloss.Width(head))))}
+		return []string{head + border.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:

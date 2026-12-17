@@ -135,7 +135,15 @@ func (m *Model) refresh() tea.Cmd {
 	if slow {
 		m.lastSlow = d.Now()
 	}
-	return func() tea.Msg { return d.snapshot(context.Background(), slow, prev) }
+	return func() tea.Msg {
+		s := d.snapshot(context.Background(), slow, prev)
+		// A sidebar can survive its tmux pane. Stop polling shared state
+		// once tmux confirms the pane is gone.
+		if pane, ok := s.panes[d.SidebarPane]; s.panes != nil && (!ok || pane.Dead) {
+			return tea.Quit()
+		}
+		return s
+	}
 }
 
 // apply takes in a refresh's results and rebuilds the rows, keeping the
