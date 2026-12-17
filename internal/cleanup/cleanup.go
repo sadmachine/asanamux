@@ -45,6 +45,9 @@ func (c Cleaner) profile(t state.Ticket) config.Profile {
 // The branch must have commits (or a merged request) in at least one repo: a
 // new branch sits inside merged_into but holds no work yet.
 func (c Cleaner) Eligible(ctx context.Context, t state.Ticket, merged []prs.PR) (bool, string, error) {
+	if t.Feedback != nil {
+		return false, "feedback pending", nil
+	}
 	if t.Worktree == "" || t.Branch == "" {
 		return false, "no worktree", nil
 	}
@@ -143,6 +146,9 @@ func (c Cleaner) Remove(ctx context.Context, cand Candidate) error {
 	if t == nil {
 		return fmt.Errorf("no ticket %s", cand.TicketID)
 	}
+	if t.Feedback != nil {
+		return fmt.Errorf("ticket %s has feedback pending", t.ID)
+	}
 	res, err := c.Run.Run(ctx, cmdrun.Cmd{
 		Argv: cmdrun.Expand(c.Cfg.Workspace.Remove, cmdrun.Vars{"path": cand.Worktree, "repo": t.Repo, "id": t.ID, "branch": t.Branch}),
 		Dir:  t.Repo,
@@ -191,6 +197,7 @@ func (c Cleaner) archive(ctx context.Context, id string, removed bool) error {
 			return nil
 		}
 		t.Archived = true
+		t.Feedback = nil
 		if removed {
 			t.Worktree = ""
 		}

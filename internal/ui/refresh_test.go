@@ -9,6 +9,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
 // A refresh asked for while one runs waits for it, so snapshots never race
@@ -170,5 +171,69 @@ func TestRefreshChecksLinkedMRWhenNoCommitsRemain(t *testing.T) {
 	m.apply(m.deps.snapshot(context.Background(), false, nil))
 	if got := m.ticket(tk.ID).Steps["mr"]; got.Status != state.StatusDone || !got.Closed {
 		t.Fatalf("MR after provider lookup: %+v", got)
+	}
+}
+
+func TestFeedback(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, run := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default"})
+	answer := `{"id":"1","author":"Sam","created_at":"2026-10-01T10:00:00Z"}`
+	calls := 0
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if slices.Equal(c.Argv, []string{"asanamate", "show", "--format", "feedback", "42"}) {
+			calls++
+			return cmdrun.Result{Stdout: answer}, nil
+		}
+		return ft.reply(c)
+	}
+	refresh := func(slow bool) { m.apply(m.deps.snapshot(context.Background(), slow, nil)) }
+	pressRun(m, "w")
+	refresh(false)
+	if calls != 1 || m.views["42"].Group != workflow.WaitingFeedback {
+		t.Fatalf("start: %d %+v", calls, m.views["42"])
+	}
+	refresh(true)
+	answer = "broken"
+	refresh(true)
+	if m.refreshErr == "" || m.views["42"].Group != workflow.WaitingFeedback {
+		t.Fatal("failed poll lost wait or hid error")
+	}
+	answer = `{"id":"2","author":"Alex","created_at":"2026-10-01T11:00:00Z"}`
+	refresh(true)
+	if m.views["42"].Group != workflow.NeedsYou || !strings.Contains(m.attention(m.ticket("42")).text, "Alex") {
+		t.Fatal("missing reply")
+	}
+	refresh(true)
+	if calls != 4 {
+		t.Fatalf("got %d lookups", calls)
+	}
+	pressRun(m, "w")
+	refresh(true)
+	if m.ticket("42").Feedback != nil || calls != 4 {
+		t.Fatal("acknowledgment did not stick")
+	}
+	answer = "null"
+	pressRun(m, "w")
+	pressRun(m, "w")
+	refresh(true)
+	if m.ticket("42").Feedback != nil || calls != 5 {
+		t.Fatal("cancel did not stick")
+	}
+}
+
+func TestFeedbackStalePoll(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, run := newTestModel(t, ft, state.Ticket{ID: "42", Feedback: &state.Feedback{}})
+	old := *m.ticket("42")
+	pressRun(m, "w")
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		return cmdrun.Result{Stdout: `{"id":"2","author":"Alex","created_at":"2026-10-01T11:00:00Z"}`}, nil
+	}
+	if err := m.deps.checkFeedback(context.Background(), &old); err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.deps.Store.Load()
+	if err != nil || st.Ticket("42").Feedback != nil {
+		t.Fatalf("stale reply restored watch: %+v %v", st, err)
 	}
 }
