@@ -32,7 +32,7 @@ type snapshotMsg struct {
 
 // snapshot reads state, panes, agents, and git facts; when slow it also reads
 // remotes to ask merge request providers, and clears drafts that are no
-// longer waiting.
+// longer waiting. It also checks for replies to watched tickets.
 func (d Deps) snapshot(ctx context.Context, slow bool, prevPRs []prs.PR) snapshotMsg {
 	return d.read(ctx, slow, prevPRs, "")
 }
@@ -69,17 +69,21 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 		}
 	}
 	var refs []prs.TicketRef
-	for _, t := range msg.state.Tickets {
+	for i := range msg.state.Tickets {
+		t := &msg.state.Tickets[i]
 		if t.Archived || only != "" && t.ID != only {
 			continue
 		}
 		for id, row := range agentsrc.Match(t.Chats, rows) {
 			msg.agents[id] = row
 		}
+		if slow && t.Feedback != nil && t.Feedback.Reply == "" {
+			fail(t.ID+" feedback", d.checkFeedback(ctx, t))
+		}
 		if t.Worktree == "" || t.Branch == "" {
 			continue
 		}
-		p := d.profile(t)
+		p := d.profile(*t)
 		repos, err := d.Git.Touched(ctx, t.Worktree, t.Branch, p.Base, p.Repos)
 		fail(t.ID, err)
 		msg.repos[t.ID] = repos

@@ -71,6 +71,8 @@ type Model struct {
 	height     int
 	dialog     dialog
 	zoomed     bool // the open dialog zoomed the sidebar
+	// startingFeedback names the ticket whose initial comment lookup is running.
+	startingFeedback string
 	// lastCleanup is when the last cleanup check started.
 	lastCleanup time.Time
 	// One refresh and one step poll run at a time. refreshAgain runs a
@@ -272,6 +274,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin++
 		m.spinning = false
 		return m, m.animate()
+	case feedbackMsg:
+		m.startWait(msg)
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
@@ -386,7 +390,7 @@ func (m *Model) key(k string) tea.Cmd {
 		m.cursor = max(0, len(m.rows)-1)
 		m.move(0)
 	case "filter":
-		m.openDialog(&filterDialog{text: textField{value: []rune(m.filter)}})
+		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
 		if r, ok := m.selected(); ok {
 			return m.show(r)
@@ -418,6 +422,10 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok && r.Kind == StepRow {
 			sv, _, _ := m.stepView(r.TicketID, r.StepKey)
 			m.openDialog(&markDialog{ticketID: r.TicketID, key: r.StepKey, status: string(sv.Status)})
+		}
+	case "feedback":
+		if r, ok := m.selected(); ok {
+			return m.toggleFeedback(r.TicketID)
 		}
 	case "dismiss":
 		if r, ok := m.selected(); ok {
