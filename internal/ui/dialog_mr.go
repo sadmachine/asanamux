@@ -151,7 +151,7 @@ func (d *mrFailure) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *mrFailure) render(width int, sym symbolSet) string {
+func (d *mrFailure) render(width, height int, sym symbolSet) string {
 	style := lipgloss.NewStyle().Width(width)
 	lines := strings.Split(style.Render(d.body), "\n")
 	footer := style.Render(keyHints(sym, "↑↓", "scroll", "end", "last line", d.m.firstKey("next"), "choose target", "esc", "close"))

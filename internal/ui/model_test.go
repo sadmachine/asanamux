@@ -168,6 +168,45 @@ func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, 
 	return m, run
 }
 
+func TestWaitingSection(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	m.deps.Cfg.Profiles[0].Steps = []config.Step{{Type: config.StepCheck, Name: "release"}}
+	for _, id := range []string{"1", "2"} {
+		m.st.Tickets = append(m.st.Tickets, state.Ticket{ID: id, Profile: "default",
+			Steps: map[string]state.StepState{"release": {Status: state.StatusRunning}}})
+	}
+	m.evaluate()
+	const folded = "#Waiting"
+	const open = "#Waiting T1 Srelease T2 Srelease"
+	if got := describe(m.rows); got != folded || m.rows[0].Count != 2 {
+		t.Fatalf("initial rows: %+v", m.rows)
+	}
+	if _, ok := m.selected(); ok {
+		t.Fatal("waiting header should not expose ticket actions")
+	}
+	for _, tc := range []struct{ key, want string }{
+		{"enter", open}, {"enter", folded}, {"right", open}, {"h", folded}, {"l", open},
+	} {
+		press(m, tc.key)
+		m.evaluate()
+		if got := describe(m.rows); got != tc.want {
+			t.Fatalf("after %s and refresh: %s, want %s", tc.key, got, tc.want)
+		}
+	}
+	press(m, "j")
+	press(m, "h")
+	if got := describe(m.rows); got != "#Waiting T1 T2 Srelease" {
+		t.Fatalf("folding first ticket: %s", got)
+	}
+	press(m, "k")
+	press(m, "h")
+	m.st.Tickets[1].Steps["release"] = state.StepState{Status: state.StatusFailed}
+	m.evaluate()
+	if got := describe(m.rows); got != "#Needs you T2 Srelease #Waiting" || m.rows[m.cursor].Count != 1 {
+		t.Fatalf("failed release: %+v, cursor %d", m.rows, m.cursor)
+	}
+}
+
 func installTestReader(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()

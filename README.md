@@ -74,8 +74,13 @@ ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
-ready or failed, a reply, a draft waiting, or done but unpushed), **Working**, **Waiting for feedback**, and
-**Done**. Each ticket that is not done takes two lines: its title and the
+ready or failed, a reply, a draft waiting, or done but unpushed), **Working**,
+**Waiting**, **Waiting for feedback**, and **Done**. Tickets waiting for a merge or a background
+check such as release stay under **Waiting**, collapsed by default.
+Select the header and press `enter` to toggle it. Polling continues while
+collapsed. Failed checks and merge conflicts move to **Needs you**.
+
+Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
 with the key that answers it. An expanded ticket lists its steps as a
@@ -99,7 +104,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
-| `←`/`→`, `h`/`l` | collapse or expand a ticket |
+| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |

@@ -34,6 +34,7 @@ type Group int
 const (
 	NeedsYou Group = iota
 	Working
+	Waiting
 	WaitingFeedback
 	DoneGroup
 )
@@ -53,6 +54,11 @@ type StepView struct {
 	Detail     string
 	Hidden     bool
 	MRActivity prs.Activity
+}
+
+// Waiting reports a passive check or merge wait while polling continues.
+func (s StepView) Waiting() bool {
+	return s.Status == Running && (s.Type == config.StepCheck || s.Type == config.StepMR && s.MRActivity == prs.Waiting)
 }
 
 // MRFailed reports a provider failure while polling continues.
@@ -180,10 +186,16 @@ func group(v View, t state.Ticket, f Facts) Group {
 			return Working
 		}
 	}
+	waiting := false
 	for _, s := range v.Steps {
-		if s.Status == Running {
+		if s.Waiting() {
+			waiting = true
+		} else if s.Status == Running {
 			return Working
 		}
+	}
+	if waiting {
+		return Waiting
 	}
 	if v.Stage == "" {
 		return DoneGroup

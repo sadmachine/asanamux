@@ -14,7 +14,6 @@ import (
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
@@ -135,8 +134,22 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	}
 	switch r.Kind {
 	case GroupHeader:
-		style := map[string]func(...string) string{"Needs you": warn.Render, "Working": working.Render, "Waiting for feedback": muted.Render, "Done": okStyle.Render}[r.Text]
-		head := " " + border.Render(strings.Repeat(m.sym.rule, 2)) + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
+		style := working.Render
+		prefix := border.Render(strings.Repeat(m.sym.rule, 2))
+		switch r.Text {
+		case groupNames[workflow.NeedsYou]:
+			style = warn.Render
+		case groupNames[workflow.DoneGroup]:
+			style = okStyle.Render
+		case groupNames[workflow.WaitingFeedback]:
+			style = muted.Render
+		case groupNames[workflow.Waiting]:
+			prefix = working.Render(" +")
+			if m.waitingOpen {
+				prefix = working.Render(" -")
+			}
+		}
+		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
 		return []string{head + border.Render(strings.Repeat(m.sym.rule, max(0, m.width-lipgloss.Width(head))))}
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
@@ -239,7 +252,7 @@ func (m *Model) attention(t *state.Ticket) attention {
 		return attention{glyph: warn.Render(m.sym.states[state]), text: warn.Render(chatName(c)+" "+state) + muted.Render(" · "+c.Kind), action: "show", chat: c.ID}
 	}
 	switch v.Group {
-	case workflow.Working:
+	case workflow.Working, workflow.Waiting:
 		return m.workingAttention(t, v)
 	case workflow.DoneGroup:
 		return attention{glyph: okStyle.Render(m.sym.done)}
@@ -268,10 +281,10 @@ func (m *Model) attention(t *state.Ticket) attention {
 
 // runningStep distinguishes passive waits from active work.
 func (m *Model) runningStep(s workflow.StepView) (glyph, status string) {
-	if s.Type == config.StepMR && s.MRActivity == prs.Waiting {
-		return working.Render(m.sym.waiting), "waiting for merge"
-	}
-	if s.Type == config.StepCheck {
+	if s.Waiting() {
+		if s.Type == config.StepMR {
+			return working.Render(m.sym.waiting), "waiting for merge"
+		}
 		return working.Render(m.sym.waiting), "waiting"
 	}
 	return working.Render(m.sym.spinner(m.spin)), "running"
@@ -279,7 +292,7 @@ func (m *Model) runningStep(s workflow.StepView) (glyph, status string) {
 
 func (m *Model) workingAttention(t *state.Ticket, v workflow.View) attention {
 	for _, s := range v.Steps {
-		if s.Status == workflow.Running {
+		if s.Status == workflow.Running && (v.Group == workflow.Waiting || !s.Waiting()) {
 			glyph, status := m.runningStep(s)
 			text := working.Render(s.Key + " " + status)
 			if at := t.Steps[s.Key].Started; !at.IsZero() {

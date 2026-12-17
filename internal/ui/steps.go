@@ -238,7 +238,7 @@ func (m *Model) openFinishChatDialog(ticketID, key string) {
 
 func (d *finishChatDialog) title() string { return "Finish " + d.key }
 
-func (d *finishChatDialog) render(width int, sym symbolSet) string {
+func (d *finishChatDialog) render(width, height int, sym symbolSet) string {
 	question := "Mark " + d.key + " done"
 	if d.next != "" {
 		question += " and start " + d.next

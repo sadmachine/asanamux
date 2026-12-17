@@ -8,6 +8,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 )
 
@@ -157,6 +158,32 @@ func TestGroups(t *testing.T) {
 	all := state.Ticket{Steps: done("fix", "review", "dev push", "ticket comment", "mr")}
 	if v := Evaluate(p, all, Facts{}); v.Group != DoneGroup {
 		t.Fatalf("done: %v", v.Group)
+	}
+}
+
+func TestPassiveWaitPriority(t *testing.T) {
+	p := config.Profile{Steps: []config.Step{{Type: config.StepMR}}}
+	tk := state.Ticket{ID: "1", Chats: []state.Chat{{ID: "c1"}}, Steps: map[string]state.StepState{
+		"mr": {Status: state.StatusRunning, Links: map[string]string{"repo": "https://example.org/1"}},
+	}}
+	for _, tc := range []struct {
+		checks, merge, agent string
+		want                 Group
+	}{
+		{"passing", "", agentsrc.Idle, Waiting},
+		{"pending", "", agentsrc.Idle, Working},
+		{"failing", "", agentsrc.Idle, NeedsYou},
+		{"passing", "conflict", agentsrc.Idle, NeedsYou},
+		{"passing", "", agentsrc.Working, Working},
+		{"passing", "", agentsrc.Waiting, NeedsYou},
+	} {
+		f := Facts{
+			PRs:    []prs.PR{{TicketGID: tk.ID, URL: tk.Steps["mr"].Links["repo"], State: "open", Checks: tc.checks, MergeStatus: tc.merge}},
+			Agents: map[string]agentsrc.Row{"c1": {State: tc.agent}},
+		}
+		if got := Evaluate(p, tk, f).Group; got != tc.want {
+			t.Errorf("checks %q, merge %q, agent %q: group %v, want %v", tc.checks, tc.merge, tc.agent, got, tc.want)
+		}
 	}
 }
 

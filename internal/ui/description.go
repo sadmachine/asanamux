@@ -108,12 +108,11 @@ func (m *Model) expandDescription() {
 	}
 	body, err := m.deps.Git.Body(bgctx(), repo.Path, c.SHA)
 	if !m.fail(err) {
-		m.openDialog(&descriptionDialog{m: m, subject: commitText(c.Subject), body: commitText(body)})
+		m.openDialog(&descriptionDialog{subject: commitText(c.Subject), body: commitText(body)})
 	}
 }
 
 type descriptionDialog struct {
-	m             *Model
 	subject, body string
 	offset        int
 }
@@ -136,9 +135,9 @@ func (d *descriptionDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *descriptionDialog) render(width int, _ symbolSet) string {
+func (d *descriptionDialog) render(width, height int, _ symbolSet) string {
 	lines := strings.Split(ansi.Wrap(bold.Render(d.subject)+"\n\n"+d.body, width, ""), "\n")
-	room := max(1, d.m.height-4)
+	room := max(1, height-2)
 	d.offset = max(0, min(d.offset, len(lines)-room))
 	end := min(len(lines), d.offset+room)
 	hint := "esc close"

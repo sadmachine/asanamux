@@ -242,9 +242,8 @@ func TestReviewDescription(t *testing.T) {
 	if m.dialog == nil {
 		t.Fatal("missing expanded description")
 	}
-	m.height = 7
 	press(m, "end")
-	if !strings.Contains(m.dialog.render(40, m.sym), "last") {
+	if !strings.Contains(m.dialog.render(40, 5, m.sym), "last") {
 		t.Fatal("last line unreachable")
 	}
 	press(m, "esc")
