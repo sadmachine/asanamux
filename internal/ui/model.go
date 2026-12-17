@@ -530,6 +530,10 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			return m.toggleFeedback(r.TicketID)
 		}
+	case "acknowledge":
+		if r, ok := m.selected(); ok {
+			m.acknowledgeReply(r.TicketID)
+		}
 	case "dismiss":
 		if r, ok := m.selected(); ok {
 			m.dismissDraft(r.TicketID)

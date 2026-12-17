@@ -237,7 +237,7 @@ func (m *Model) hints() [][2]string {
 			if f.Reply == "" {
 				add("feedback", "cancel wait")
 			} else {
-				add("feedback", "acknowledge")
+				add("acknowledge", "acknowledge")
 			}
 		} else {
 			add("next", "run next")

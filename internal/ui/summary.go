@@ -232,11 +232,11 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 		a.action = "archive"
 	}
 	labels := map[string]string{"show": "open the chat", "next": "run the step", "review": "open in Hunk",
-		"chat": "new chat", "ticket": "open the ticket", "archive": "archive", "feedback": "clear feedback wait"}
+		"chat": "new chat", "ticket": "open the ticket", "archive": "archive", "feedback": "cancel feedback wait", "acknowledge": "acknowledge reply"}
 	var hints []string
 	actions := []string{a.action, "chat", "ticket"}
 	if t.Feedback != nil && t.Feedback.Reply != "" {
-		actions = append(actions, "feedback")
+		actions = append(actions, "acknowledge")
 	}
 	for i, action := range actions {
 		if k := m.firstKey(action); k != "" && !slices.Contains(actions[:i], action) {

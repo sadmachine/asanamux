@@ -153,7 +153,8 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `]` / `[` | next or previous commit |
 | `+` | expand the commit message shown below Hunk. Scroll with `j`/`k` or arrow keys, jump with `Home`/`End`, and press `Esc` to return |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
-| `w` | wait for feedback, cancel the wait, or acknowledge a reply |
+| `w` | wait for feedback, or cancel the wait |
+| `a` | acknowledge a reply, moving the ticket out of **Needs you**; running or marking a step also acknowledges it |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |

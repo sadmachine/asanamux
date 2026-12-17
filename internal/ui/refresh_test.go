@@ -208,6 +208,10 @@ func TestFeedback(t *testing.T) {
 		t.Fatalf("got %d lookups", calls)
 	}
 	pressRun(m, "w")
+	if m.ticket("42").Feedback == nil || !strings.Contains(m.status, "acknowledge") {
+		t.Fatalf("w cleared a reply: %q", m.status)
+	}
+	pressRun(m, "a")
 	refresh(true)
 	if m.ticket("42").Feedback != nil || calls != 4 {
 		t.Fatal("acknowledgment did not stick")

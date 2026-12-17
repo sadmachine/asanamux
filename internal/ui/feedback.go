@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -52,6 +53,10 @@ type feedbackMsg struct {
 
 func (m *Model) toggleFeedback(id string) tea.Cmd {
 	if f := m.ticket(id).Feedback; f != nil {
+		if f.Reply != "" {
+			m.status = "Reply from " + f.Reply + " · acknowledge it with " + cmp.Or(m.keys("acknowledge"), "keys.acknowledge") + " first"
+			return nil
+		}
 		m.setFeedback(id, f, nil)
 		return nil
 	}
@@ -66,6 +71,16 @@ func (m *Model) toggleFeedback(id string) tea.Cmd {
 		c, err := d.latestComment(context.Background(), id)
 		return feedbackMsg{id, c, err}
 	}
+}
+
+// acknowledgeReply clears a reply the user has seen.
+func (m *Model) acknowledgeReply(id string) {
+	f := m.ticket(id).Feedback
+	if f == nil || f.Reply == "" {
+		m.status = "no reply to acknowledge"
+		return
+	}
+	m.setFeedback(id, f, nil)
 }
 
 func (m *Model) startWait(msg feedbackMsg) {
