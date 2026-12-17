@@ -277,7 +277,7 @@ func (s *Summary) commitsCard(t *state.Ticket) string {
 	for _, r := range m.repos[t.ID] {
 		for _, c := range r.Commits {
 			sha := viewing.Render(c.SHA[:min(7, len(c.SHA))])
-			label := muted.Render(" · " + m.repoLabel(t, r.Rel))
+			label := muted.Render(" · " + repoName(t, r.Rel))
 			switch {
 			case slices.Contains(t.Reviewed, c.SHA):
 				fmt.Fprintf(&b, "\n%s %s %s%s", okStyle.Render(m.sym.done), sha, struck.Render(c.Subject), label)
