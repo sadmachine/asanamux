@@ -33,17 +33,18 @@ type Row struct {
 }
 
 var groupNames = map[workflow.Group]string{
-	workflow.NeedsYou:  "Needs you",
-	workflow.Working:   "Working",
-	workflow.Waiting:   "Waiting",
-	workflow.DoneGroup: "Done",
+	workflow.NeedsYou:        "Needs you",
+	workflow.Working:         "Working",
+	workflow.Waiting:         "Waiting",
+	workflow.WaitingFeedback: "Waiting for feedback",
+	workflow.DoneGroup:       "Done",
 }
 
 // buildRows shows the focused ticket's tree unless the user explicitly
 // folded it. Explicitly opened trees stay visible across focus changes.
 func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, focus string, waitingOpen bool) []Row {
 	var rows []Row
-	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.DoneGroup, workflow.Waiting} {
+	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.WaitingFeedback, workflow.DoneGroup, workflow.Waiting} {
 		header := -1
 		for _, t := range tickets {
 			v := views[t.ID]

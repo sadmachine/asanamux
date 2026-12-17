@@ -140,8 +140,20 @@ func TestExampleConfigLoads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Profiles) != 2 || c.Profiles[0].Name != "fuse" || len(c.Profiles[0].Steps) != 6 || c.Profiles[1].Name != "default" {
-		t.Fatalf("%+v", c.Profiles)
+	if len(c.Profiles) != 3 || c.Profiles[0].Name != "fuse-vendor" || c.Profiles[1].Name != "fuse" || c.Profiles[2].Name != "default" {
+		t.Fatal("expected fuse-vendor, fuse, then default")
+	}
+	vendor, society := c.Profiles[0], c.Profiles[1]
+	if len(vendor.Labels) != 1 || vendor.Labels[0] != (Label{Path: ".", Label: "xplat"}) {
+		t.Fatalf("vendor labels: %+v", vendor.Labels)
+	}
+	if len(vendor.Steps) != 5 || len(society.Steps) != 6 {
+		t.Fatalf("step counts: vendor %d, society %d", len(vendor.Steps), len(society.Steps))
+	}
+	for i, key := range []string{"fix", "review", "dev push", "ticket comment", "mr"} {
+		if vendor.Steps[i].Key() != key || vendor.Steps[i].Type != society.Steps[i].Type {
+			t.Errorf("vendor step %d: want %q of type %q, got %+v", i, key, society.Steps[i].Type, vendor.Steps[i])
+		}
 	}
 }
 
@@ -204,5 +216,19 @@ func TestLateActionsYieldTheirKeys(t *testing.T) {
 	}
 	if len(c.Keys["top"]) != 0 || len(c.Keys["ticket"]) != 0 || c.Keys["bottom"][0] != "G" || c.Keys["filter"][0] != "/" {
 		t.Fatalf("keys: %v", c.Keys)
+	}
+}
+
+func TestFeedbackConfig(t *testing.T) {
+	c, err := Load(writeConfig(t, `[keys]
+chat=["w"]
+[comment]
+feedback=["replies","{id}"]`))
+	if err != nil || len(c.Keys["feedback"]) != 0 || strings.Join(c.Comment.Feedback, " ") != "replies {id}" {
+		t.Fatalf("keys %v, feedback %v, error %v", c.Keys, c.Comment.Feedback, err)
+	}
+	if _, err := Load(writeConfig(t, `[comment]
+feedback=[]`)); err == nil || !strings.Contains(err.Error(), "comment.feedback") {
+		t.Fatalf("empty command: %v", err)
 	}
 }

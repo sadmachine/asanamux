@@ -117,12 +117,16 @@ func (m *Model) groupCounts() map[workflow.Group]int {
 // counts shows queue totals, colored with style (tc or tt).
 func (m *Model) counts(style func(string, string) string) string {
 	n := m.groupCounts()
+	feedback := ""
+	if n[workflow.WaitingFeedback] > 0 {
+		feedback = style("fg=blue", fmt.Sprintf("%s %d", m.sym.draft, n[workflow.WaitingFeedback])) + " "
+	}
 	waiting := ""
 	if n[workflow.Waiting] > 0 {
 		waiting = style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.waiting, n[workflow.Waiting])) + " "
 	}
 	return style("fg=yellow", fmt.Sprintf("%s %d", m.sym.states["waiting"], n[workflow.NeedsYou])) + " " +
-		style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.states["working"], n[workflow.Working])) + " " + waiting +
+		style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.states["working"], n[workflow.Working])) + " " + waiting + feedback +
 		style("fg=green", fmt.Sprintf("%s %d", m.sym.done, n[workflow.DoneGroup]))
 }
 
@@ -171,7 +175,7 @@ func (m *Model) crumb() string {
 		}
 	case CommitRow:
 		repo, _ := m.commit(t.ID, r.SHA)
-		parts = append(parts, tmuxText(m.repoLabel(t, repo.Rel)), tc("fg=magenta", r.SHA[:min(7, len(r.SHA))]))
+		parts = append(parts, tmuxText(repoName(t, repo.Rel)), tc("fg=magenta", r.SHA[:min(7, len(r.SHA))]))
 	}
 	return strings.Join(parts, sep)
 }
@@ -229,7 +233,16 @@ func (m *Model) hints() [][2]string {
 		} else {
 			add("show", "summary")
 		}
-		add("next", "run next")
+		if f := m.ticket(r.TicketID).Feedback; f != nil {
+			if f.Reply == "" {
+				add("feedback", "cancel wait")
+			} else {
+				add("feedback", "acknowledge")
+			}
+		} else {
+			add("next", "run next")
+			add("feedback", "wait")
+		}
 		add("chat", "new chat")
 		add("ticket", "ticket")
 		add("archive", "archive")
@@ -263,10 +276,10 @@ func (m *Model) paneTitle(pane string) string {
 			}
 		}
 		if h := m.hunk[t.ID]; h.pane == pane {
-			label := m.repoLabel(t, ".")
+			label := repoName(t, ".")
 			for _, r := range m.repos[t.ID] {
 				if r.Path == h.repo {
-					label = m.repoLabel(t, r.Rel)
+					label = repoName(t, r.Rel)
 				}
 			}
 			return head(t) + sep + "review" + sep + tt("fg=magenta", "Hunk "+label) + " " + tt("fg=magenta", h.sha[:min(7, len(h.sha))]) + " " + right(t.Branch)
