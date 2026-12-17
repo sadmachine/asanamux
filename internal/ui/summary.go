@@ -238,8 +238,8 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 	if t.Feedback != nil && t.Feedback.Reply != "" {
 		actions = append(actions, "feedback")
 	}
-	for _, action := range actions {
-		if k := m.firstKey(action); k != "" && !slices.ContainsFunc(hints, func(h string) bool { return strings.HasSuffix(h, labels[action]) }) {
+	for i, action := range actions {
+		if k := m.firstKey(action); k != "" && !slices.Contains(actions[:i], action) {
 			hints = append(hints, keyHints(m.sym, k, labels[action]))
 		}
 	}
