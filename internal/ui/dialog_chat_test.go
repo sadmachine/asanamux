@@ -121,3 +121,57 @@ func TestChatDialogTakesPaste(t *testing.T) {
 		t.Fatalf("extra %q", got)
 	}
 }
+
+func TestChatDialogEditsWrappedContext(t *testing.T) {
+	m, _ := chatModel(t)
+	press(m, "c")
+	d := m.dialog.(*chatDialog)
+	press(m, "tab") // agent
+	press(m, "tab") // effort
+	press(m, "tab") // extra context
+	m.View()
+
+	// Leave room for part of the last word. The whole word wraps.
+	first := strings.Repeat("a", 60) // 65 columns in the test dialog
+	m.Update(tea.PasteMsg{Content: first + " abcdef"})
+	m.View()
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	press(m, "z")
+	press(m, "down")
+	press(m, "right")
+	m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got, want := d.request().Extra, first[:4]+"z"+first[4:]+" abcde"; got != want {
+		t.Fatalf("extra %q, want %q", got, want)
+	}
+}
+
+func TestChatDialogEditsPastedContext(t *testing.T) {
+	m, _ := chatModel(t)
+	press(m, "c")
+	d := m.dialog.(*chatDialog)
+	m.Update(tea.PasteMsg{Content: "12345\r\nx\n界ab"})
+	press(m, "tab")
+	press(m, "tab")
+	press(m, "tab")
+	m.View()
+
+	// Keep display column four across a shorter line and a wide character.
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyUp}) // stay in the field at the top
+	m.Update(tea.PasteMsg{Content: "!"})
+	if got := d.request().Extra; got != "1234!5\nx\n界ab" {
+		t.Fatalf("extra %q", got)
+	}
+	press(m, "down")
+	press(m, "down")
+	press(m, "down") // stay in the field at the bottom
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyLeft})
+	m.Update(tea.KeyPressMsg{Code: tea.KeyBackspace})
+	if got := d.request().Extra; got != "1234!5\nx\nab" {
+		t.Fatalf("extra %q", got)
+	}
+}

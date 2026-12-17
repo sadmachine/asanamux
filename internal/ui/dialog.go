@@ -108,56 +108,6 @@ func (e ticketError) render(width int, sym symbolSet) string {
 	return errStyle.Width(width).Render(string(e)) + "\n\n" + keyHints(sym, "any", "close")
 }
 
-// textField is a text input. A multiline field keeps the line breaks of
-// pasted text.
-type textField struct {
-	value     []rune
-	multiline bool
-}
-
-func (f *textField) key(msg tea.KeyPressMsg) bool {
-	switch msg.String() {
-	case "backspace":
-		if len(f.value) > 0 {
-			f.value = f.value[:len(f.value)-1]
-		}
-		return true
-	}
-	if msg.Text != "" && !strings.ContainsAny(msg.Text, "\r\n\t") {
-		f.value = append(f.value, []rune(msg.Text)...)
-		return true
-	}
-	return false
-}
-
-// paste adds pasted text. A one-line field turns line breaks and tabs into
-// spaces.
-func (f *textField) paste(s string) {
-	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-	if !f.multiline {
-		s = strings.Join(strings.Fields(s), " ")
-	}
-	f.value = append(f.value, []rune(s)...)
-}
-
-func (f *textField) String() string { return string(f.value) }
-
-// view draws the text wrapped to width with a caret at its end, or the
-// placeholder while empty.
-func (f *textField) view(width int, placeholder string, focused bool) string {
-	caret := ""
-	if focused {
-		caret = lipgloss.NewStyle().Reverse(true).Render(" ")
-	}
-	if len(f.value) == 0 {
-		if focused {
-			return caret
-		}
-		return muted.Render(truncate(placeholder, width))
-	}
-	return lipgloss.NewStyle().Width(width).Render(f.String() + caret)
-}
-
 // paster is a dialog that takes pasted text.
 type paster interface{ paste(m *Model, text string) }
 
@@ -172,7 +122,7 @@ func (d *filterDialog) title() string { return "Filter tickets" }
 func (d *filterDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	switch msg.String() {
 	case "esc":
-		d.text.value = nil
+		d.text = textField{}
 		m.closeDialog()
 	case "enter":
 		m.closeDialog()
