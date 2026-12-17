@@ -371,7 +371,7 @@ func (m *Model) key(k string) tea.Cmd {
 		m.cursor = max(0, len(m.rows)-1)
 		m.move(0)
 	case "filter":
-		m.openDialog(&filterDialog{text: textField{value: []rune(m.filter)}})
+		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
 		if r, ok := m.selected(); ok {
 			return m.show(r)

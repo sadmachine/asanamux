@@ -80,8 +80,8 @@ last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
 with the key that answers it. An expanded ticket lists its steps as a
 tree; each chat sits under the step named after its kind, other chats
-follow under `chats`, and an open review lists its commits, the next one
-to read marked.
+follow under `chats`, and an open review lists each commit with its repo name
+and marks the next one to read.
 
 | Key | Action |
 | --- | --- |
@@ -110,6 +110,9 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
+In **Extra context**, use the arrow keys to edit text across wrapped and pasted
+lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
+
 Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
@@ -132,6 +135,11 @@ exits 0 in its repo. Step types:
 | `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
 | `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, any other exit fails |
+
+Asanamux sends prompts verbatim after expanding placeholders. For profiles
+shared by Claude Code and Codex, name skills in plain language, such as
+`Use the fuse-dev-push skill to push this ticket branch to dev.` Codex
+reserves leading slash commands for its own commands.
 
 Steps run only when you trigger them, unless `auto = true`. Review opens
 once the ticket has commits and reopens when new commits arrive; `mr`
