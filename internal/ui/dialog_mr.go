@@ -111,6 +111,8 @@ func (m *Model) openMRFailure(t *state.Ticket, cfg config.Step) {
 func mrAdvice(output string) string {
 	msg := strings.ToLower(output)
 	switch {
+	case strings.Contains(msg, "automatic recovery stopped"):
+		return "Review the recovery error below. Resolve it before retrying."
 	case strings.Contains(msg, "non-fast-forward"), strings.Contains(msg, "fetch first"):
 		return "Fetch the remote branch and reconcile divergent commits before pushing again."
 	case strings.Contains(msg, "403 forbidden"), strings.Contains(msg, "401 unauthorized"), strings.Contains(msg, "permission denied"), strings.Contains(msg, "authentication failed"):

@@ -45,12 +45,17 @@ type PaneSpec struct {
 	Argv []string
 }
 
-// PaneInfo is a pane's liveness.
+// PaneInfo describes a pane and its ticket metadata on the tmux server.
 type PaneInfo struct {
-	Dead       bool
-	ExitStatus int
-	Session    string
-	Summary    bool // marked with MarkSummary
+	Dead           bool
+	ExitStatus     int
+	Session        string
+	Window         string
+	Summary        bool   // marked with MarkSummary
+	Size           string // columns x rows
+	Owner          string // role/ticket, set by the sidebar
+	ReaderTicket   string
+	DescriptionSHA string
 }
 
 func (c Client) base() []string {
@@ -230,8 +235,9 @@ func (c Client) Paste(ctx context.Context, pane, text string, enter bool) error 
 
 // Panes lists every pane on the server. No server means no panes.
 func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
-	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "list-panes", "-a", "-F",
-		"#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{session_name}\t#{"+summaryOption+"}")})
+	const format = "#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{session_name}\t#{" + summaryOption + "}\t" +
+		"#{pane_width}x#{pane_height}\t#{window_id}\t#{" + OwnerOption + "}\t#{" + ReaderOption + "}\t#{" + DescriptionOption + "}"
+	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "list-panes", "-a", "-F", format)})
 	if err != nil {
 		return nil, err
 	}
@@ -242,14 +248,16 @@ func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
 		}
 		return nil, fmt.Errorf("tmux list-panes: %s", strings.TrimSpace(r.Stderr))
 	}
-	// Trim only newlines: an unmarked pane ends its line with a tab.
 	for _, line := range strings.Split(strings.Trim(r.Stdout, "\n"), "\n") {
 		f := strings.Split(line, "\t")
-		if len(f) != 5 {
+		if len(f) != 10 {
 			continue
 		}
 		status, _ := strconv.Atoi(f[2])
-		panes[f[0]] = PaneInfo{Dead: f[1] == "1", ExitStatus: status, Session: f[3], Summary: f[4] == "1"}
+		panes[f[0]] = PaneInfo{
+			Dead: f[1] == "1", ExitStatus: status, Session: f[3], Summary: f[4] == "1",
+			Size: f[5], Window: f[6], Owner: f[7], ReaderTicket: f[8], DescriptionSHA: f[9],
+		}
 	}
 	return panes, nil
 }
@@ -299,25 +307,68 @@ func (c Client) Attach(ctx context.Context, name string) error {
 	return syscall.Exec(bin, append(c.base(), "attach-session", "-t", "="+name), os.Environ())
 }
 
+// OwnerOption links a pane to its ticket for the lifetime of the tmux server.
+const OwnerOption = "@asanamux-owner"
+
+// ParkSplit moves a split into its own window alongside parked work panes.
+func (c Client) ParkSplit(ctx context.Context, pane, owner string) error {
+	_, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, OwnerOption, owner,
+		";", "break-pane", "-d", "-s", pane, "-t", "="+Park+":")
+	return err
+}
+
+// Join restores a parked split without taking focus from the sidebar.
+// Columns counts the splits still to join plus the work pane. Zero places
+// a description below the work pane.
+func (c Client) Join(ctx context.Context, pane, work string, columns int) error {
+	flags, percent := "-dv", 25
+	if columns > 0 {
+		flags, percent = "-dh", max(1, 100/columns)
+	}
+	_, err := c.tmux(ctx, nil, "join-pane", flags, "-s", pane, "-t", work, "-l", strconv.Itoa(percent)+"%")
+	return err
+}
+
 // ReaderOption records the ticket shown by the sidebar's toggleable reader.
 const ReaderOption = "@asanamux-reader"
 
+// DescriptionOption marks a read-only preview with its commit SHA.
+const DescriptionOption = "@asanamux-description"
+
 type WindowPane struct {
-	ID, ReaderTicket string
+	ID, ReaderTicket, DescriptionSHA string
 }
 
 // WindowPanes lists live panes in the window holding target.
 func (c Client) WindowPanes(ctx context.Context, target string) ([]WindowPane, error) {
-	out, err := c.tmux(ctx, nil, "list-panes", "-t", target, "-f", "#{!=:#{pane_dead},1}", "-F", "#{pane_id}\t#{"+ReaderOption+"}")
+	out, err := c.tmux(ctx, nil, "list-panes", "-t", target, "-f", "#{!=:#{pane_dead},1}", "-F", "#{pane_id}\t#{"+ReaderOption+"}\t#{"+DescriptionOption+"}")
 	if err != nil {
 		return nil, err
 	}
 	var panes []WindowPane
 	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
-		id, ticket, _ := strings.Cut(line, "\t")
+		id, rest, _ := strings.Cut(line, "\t")
+		ticket, sha, _ := strings.Cut(rest, "\t")
 		if id != "" {
-			panes = append(panes, WindowPane{ID: id, ReaderTicket: ticket})
+			panes = append(panes, WindowPane{ID: id, ReaderTicket: ticket, DescriptionSHA: sha})
 		}
 	}
 	return panes, nil
+}
+
+// Size returns a pane's usable columns and rows.
+func (c Client) Size(ctx context.Context, pane string) (width, height int, err error) {
+	out, err := c.tmux(ctx, nil, "display-message", "-p", "-t", pane, "#{pane_width} #{pane_height}")
+	if err == nil {
+		_, err = fmt.Sscan(out, &width, &height)
+	}
+	return
+}
+
+// Preview opens a detached, process-free pane below target. Text goes to
+// the terminal via stdin, so callers must strip terminal control sequences.
+func (c Client) Preview(ctx context.Context, target string, lines []string) (string, error) {
+	in := strings.NewReader("\x1b[?25l" + strings.Join(lines, "\r\n"))
+	out, err := c.tmux(ctx, in, "split-window", "-dIv", "-l", strconv.Itoa(len(lines)), "-P", "-F", "#{pane_id}", "-t", target)
+	return strings.TrimSpace(out), err
 }

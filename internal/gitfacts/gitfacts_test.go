@@ -159,3 +159,15 @@ func TestFetchOfflineErrors(t *testing.T) {
 		t.Fatal("want error")
 	}
 }
+
+func TestBody(t *testing.T) {
+	dir := t.TempDir()
+	git(t, dir, "init", "-q")
+	git(t, dir, "commit", "--allow-empty", "-m", "subject", "-m", "  indented\n\n- detail")
+	git(t, dir, "commit", "--allow-empty", "-m", "other")
+	for ref, want := range map[string]string{"HEAD": "", "HEAD~": "  indented\n\n- detail"} {
+		if got, err := facts().Body(t.Context(), dir, ref); err != nil || got != want {
+			t.Fatalf("%s: %q, %v", ref, got, err)
+		}
+	}
+}

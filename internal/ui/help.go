@@ -34,6 +34,7 @@ var actions = []action{
 	{name: "reviewed", group: "Review", help: "mark reviewed", rows: []RowKind{CommitRow}},
 	{name: "next_commit", group: "Review", help: "next commit", rows: []RowKind{CommitRow}},
 	{name: "prev_commit", group: "Review", help: "previous commit", rows: []RowKind{CommitRow}},
+	{name: "description", group: "Review", help: "expand commit description"},
 	{name: "note", group: "Review", help: "note to fix chat", rows: []RowKind{CommitRow}},
 	{name: "cleanup", group: "Session", help: "clean worktrees"},
 	{name: "reload", group: "Session", help: "reload asanamux"},
@@ -114,6 +115,7 @@ func (d *helpDialog) title() string { return d.heading }
 func legend(sym symbolSet) helpGroup {
 	return helpGroup{name: "Legend", lines: [][3]string{
 		{warn.Render(sym.states["waiting"]), "needs you"}, {working.Render(sym.spinner(2)), "working"},
+		{working.Render(sym.waiting), "waiting on check or merge"},
 		{accent.Render(sym.ready), "ready to run"}, {muted.Render(sym.pending), "waiting on steps"},
 		{errStyle.Render(sym.failed), "failed"}, {okStyle.Render(sym.done), "done"},
 	}}

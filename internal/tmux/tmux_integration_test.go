@@ -112,3 +112,28 @@ func TestIntegrationPaste(t *testing.T) {
 		return strings.Count(out, "pasted text") >= 2 // echo by tty, then cat
 	})
 }
+
+func TestIntegrationPreview(t *testing.T) {
+	c, ctx := testServer(t), t.Context()
+	work, err := c.NewSession(ctx, Main, t.TempDir(), []string{"sleep", "600"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetOptions(ctx, Option{Flags: "-w", Target: work, Name: "pane-border-status", Value: "top"}); err != nil {
+		t.Fatal(err)
+	}
+	id, err := c.Preview(ctx, work, []string{"  first", "", "  last"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.display(t, work, "#{pane_active}") != "1" {
+		t.Fatal("preview stole focus")
+	}
+	if _, h, err := c.Size(ctx, id); err != nil || h != 3 {
+		t.Fatalf("height %d, %v", h, err)
+	}
+	out, err := c.tmux(ctx, nil, "capture-pane", "-p", "-t", id)
+	if err != nil || out != "  first\n\n  last\n" {
+		t.Fatalf("got %q, %v", out, err)
+	}
+}
