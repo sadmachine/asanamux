@@ -222,3 +222,25 @@ func TestTrackedMRNeedsVerifiedReleaseForCleanup(t *testing.T) {
 	gittest.Commit(t, f.wt, "follow-up")
 	check(false)
 }
+
+func TestFeedbackProtectsWorktree(t *testing.T) {
+	f := setup(t)
+	f.merge(t)
+	ctx := context.Background()
+	cand := Candidate{TicketID: "1", Worktree: f.wt}
+	for _, reply := range []string{"", "Sam"} {
+		st, err := f.c.Store.Update(func(s *state.State) error {
+			s.Ticket("1").Feedback = &state.Feedback{Reply: reply}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok, _, err := f.c.Eligible(ctx, *st.Ticket("1"), nil); ok || err != nil {
+			t.Fatalf("eligible %v, error %v", ok, err)
+		}
+		if err := f.c.Remove(ctx, cand); err == nil {
+			t.Fatal("stale cleanup removed watched ticket")
+		}
+	}
+}
