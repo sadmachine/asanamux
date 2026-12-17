@@ -174,6 +174,14 @@ shows a clock while waiting for merge. Failed checks and merge conflicts
 move the ticket to Needs You. Polling continues, so a successful rerun or
 resolved conflict clears the failure on refresh.
 
+When Git rejects a ticket branch push with `non-fast-forward` or
+`fetch first`, asanamux fetches that branch from `origin`. It fast-forwards
+or creates a clean merge commit, then reruns `create` once. It never
+force-pushes. Keep custom commands safe to retry after a rejected push.
+Recovery requires a clean checkout of the ticket branch, a single remote
+named `origin` with matching fetch and push URLs, and Git 2.38+ for
+`merge-tree --write-tree`. Conflicts stop recovery before the merge.
+
 On a failed `mr` row, press `enter` for the target, failure details by
 repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for
 the last line. Press `n` to choose a target again, then `enter` to retry.
