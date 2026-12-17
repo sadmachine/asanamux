@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 func summaryOf(t *testing.T, width int) string {
@@ -35,6 +36,20 @@ func TestSummaryCard(t *testing.T) {
 				t.Fatalf("width %d: line %q is %d cells", width, line, lipgloss.Width(line))
 			}
 		}
+	}
+}
+
+// A reply waiting on the ticket names the ticket key once, not again as a
+// standing hint.
+func TestSummaryNextHintsOnce(t *testing.T) {
+	m, _, _ := reviewModel(t)
+	m.st.Ticket("42").Feedback = &state.Feedback{Reply: "Victoria Andersen"}
+	s := NewSummary(m.deps, "42")
+	s.m.apply(snapshotMsg{state: m.st, repos: map[string][]gitfacts.Repo{"42": m.repos["42"]}})
+	s.Update(tea.WindowSizeMsg{Width: 160, Height: 50})
+	view := ansi.Strip(s.View().Content)
+	if !strings.Contains(view, "Reply from Victoria Andersen") || strings.Count(view, "open the ticket") != 1 {
+		t.Fatalf("want one ticket hint in\n%s", view)
 	}
 }
 
