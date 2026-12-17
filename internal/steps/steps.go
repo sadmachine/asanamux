@@ -121,6 +121,15 @@ func (r Runner) setStep(id, key string, s state.StepState, also func(*state.Tick
 // Start runs one available (or failed) step and returns the pane to show,
 // if any. target is the merge request target for mr steps.
 func (r Runner) Start(ctx context.Context, ticketID, stepKey, target string) (string, error) {
+	return r.startSelected(ctx, ticketID, stepKey, target, false)
+}
+
+// Repeat runs only an explicitly confirmed, still-completed step.
+func (r Runner) Repeat(ctx context.Context, ticketID, stepKey, target string) (string, error) {
+	return r.startSelected(ctx, ticketID, stepKey, target, true)
+}
+
+func (r Runner) startSelected(ctx context.Context, ticketID, stepKey, target string, repeat bool) (string, error) {
 	tk, err := r.load(ctx, ticketID)
 	if err != nil {
 		return "", err
@@ -130,8 +139,23 @@ func (r Runner) Start(ctx context.Context, ticketID, stepKey, target string) (st
 	if i < 0 {
 		return "", fmt.Errorf("no step %q", stepKey)
 	}
-	if st := v.Steps[i].Status; st != workflow.Available && st != workflow.Failed {
-		return "", fmt.Errorf("%s is %s", stepKey, st)
+	sv := v.Steps[i]
+	if sv.Blocked != "" {
+		return "", errors.New(sv.Blocked)
+	}
+	if repeat {
+		if sv.Type == config.StepMR {
+			if !tk.t.Steps[stepKey].Closed || len(tk.repos) == 0 {
+				return "", errors.New("no closed merge request with new work to publish")
+			}
+		} else if !sv.CanRepeat {
+			return "", fmt.Errorf("%s is no longer repeatable", stepKey)
+		}
+		if sv.Type == config.StepDraft && tk.t.Draft {
+			return "", errors.New("finish or dismiss the existing draft first")
+		}
+	} else if sv.Status != workflow.Available && sv.Status != workflow.Failed {
+		return "", fmt.Errorf("%s is %s", stepKey, sv.Status)
 	}
 	return r.start(ctx, tk, tk.p.Steps[i], target)
 }
@@ -142,12 +166,14 @@ func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target stri
 	case config.StepCheck:
 		return "", r.runCheck(ctx, tk, s, running)
 	case config.StepAgent:
+		running.Tips = gitfacts.Tips(tk.repos)
 		pane, err := r.sendToChat(ctx, tk, expandText(s.Prompt, tk.t, tk.labels))
 		if err != nil {
 			return "", err
 		}
 		return pane, r.setStep(tk.t.ID, s.Key(), running, nil)
 	case config.StepDraft:
+		running.Tips = gitfacts.Tips(tk.repos)
 		file, err := r.draftFile(tk.t.ID)
 		if err != nil {
 			return "", err
@@ -155,8 +181,11 @@ func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target stri
 		if err := os.Remove(file); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return "", err
 		}
-		prompt := expandText(s.Prompt, tk.t, tk.labels) +
-			"\n\nSave the comment as Markdown to " + file + " and do not post it anywhere."
+		prompt := expandText(s.Prompt, tk.t, tk.labels)
+		if tk.t.Steps[s.Key()].Status == state.StatusDone {
+			prompt += "\n\nWrite a follow-up focused on what changed since the previous ticket comment."
+		}
+		prompt += "\n\nSave the comment as Markdown to " + file + " and do not post it anywhere."
 		pane, err := r.sendToChat(ctx, tk, prompt)
 		if err != nil {
 			return "", err
@@ -277,7 +306,7 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 
 func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur state.StepState, panes map[string]tmux.PaneInfo,
 	repos []gitfacts.Repo, labels []string, slow bool) (state.StepState, func(*state.Ticket), error) {
-	done := state.StepState{Status: state.StatusDone}
+	done := state.StepState{Status: state.StatusDone, Tips: cur.Tips}
 	switch s.Type {
 	case config.StepAgent:
 		if !slow {
@@ -354,8 +383,11 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 		return fmt.Errorf("%q is not one of this step's targets (%s)", target, strings.Join(s.Targets, ", "))
 	}
 	links := map[string]string{}
-	for k, v := range tk.t.Steps[s.Key()].Links {
-		links[k] = v
+	previous := tk.t.Steps[s.Key()]
+	if !previous.Closed {
+		for k, v := range previous.Links {
+			links[k] = v
+		}
 	}
 	var failures, reports []string
 	for _, repo := range tk.repos {
@@ -417,7 +449,11 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 		next.Status, next.Detail = state.StatusFailed, strings.Join(failures, "; ")
 		next.MRTarget, next.MROutput = target, strings.Join(reports, "\n\n")
 	}
-	if err := r.setStep(tk.t.ID, s.Key(), next, nil); err != nil {
+	if err := r.setStep(tk.t.ID, s.Key(), next, func(t *state.Ticket) {
+		if previous.Closed {
+			resetChecks(t, tk.p, s.Key())
+		}
+	}); err != nil {
 		return err
 	}
 	if len(failures) > 0 {
@@ -483,13 +519,17 @@ func (r Runner) runCheck(ctx context.Context, tk ticket, step config.Step, next 
 		}
 		current.Steps[key] = next
 		if before.Closed && !next.Closed {
-			for _, dependent := range tk.p.Steps {
-				if dependent.Type == config.StepCheck && dependent.After == key {
-					delete(current.Steps, dependent.Key())
-				}
-			}
+			resetChecks(current, tk.p, key)
 		}
 		return nil
 	})
 	return err
+}
+
+func resetChecks(t *state.Ticket, p config.Profile, key string) {
+	for _, dependent := range p.Steps {
+		if dependent.Type == config.StepCheck && dependent.After == key {
+			delete(t.Steps, dependent.Key())
+		}
+	}
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -10,7 +11,9 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/steps"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
@@ -18,6 +21,7 @@ import (
 // default.
 type mrDialog struct {
 	ticketID, key, branch string
+	followup              bool
 	targets               []string
 	pick                  int
 	repos                 []string
@@ -30,11 +34,12 @@ func (m *Model) openMRDialog(ticketID string, s config.Step) {
 	}
 	d := &mrDialog{ticketID: ticketID, key: s.Key(), branch: t.Branch, targets: s.Targets}
 	step := t.Steps[s.Key()]
+	d.followup = step.Closed
 	if i := slices.Index(s.Targets, step.MRTarget); i >= 0 {
 		d.pick = i
 	}
 	for _, r := range m.repos[ticketID] {
-		if step.Links[r.Rel] != "" {
+		if !d.followup && step.Links[r.Rel] != "" {
 			continue
 		}
 		d.repos = append(d.repos, filepath.Base(r.Path))
@@ -54,7 +59,7 @@ func (d *mrDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		d.pick = (d.pick + 1) % len(d.targets)
 	case "enter":
 		m.closeDialog()
-		return m.startStep(d.ticketID, d.key, d.target())
+		return m.startStep(d.ticketID, d.key, d.target(), d.followup)
 	}
 	return nil
 }
@@ -65,6 +70,9 @@ func (d *mrDialog) title() string {
 
 func (d *mrDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
+	if d.followup {
+		b.WriteString("  Previous requests closed. New requests replace tracked links and restart dependent checks.\n\n")
+	}
 	b.WriteString("  Target branch\n")
 	for i, t := range d.targets {
 		line := "    " + t
@@ -158,4 +166,67 @@ func (d *mrFailure) render(width, height int, sym symbolSet) string {
 	room := max(1, d.m.height-3-lipgloss.Height(footer))
 	d.offset = max(0, min(d.offset, len(lines)-room))
 	return strings.Join(lines[d.offset:min(len(lines), d.offset+room)], "\n") + "\n\n" + footer
+}
+
+type mrBlocker struct {
+	ticketID, branch, reason string
+	repos                    []gitfacts.Repo
+	push, review             bool
+}
+
+func (m *Model) openMRBlocker(id, reason string) {
+	t := m.ticket(id)
+	repos := m.repos[id]
+	if len(repos) == 0 {
+		reason += ". Commit changes first."
+	}
+	m.openDialog(&mrBlocker{ticketID: id, branch: t.Branch, reason: reason, repos: repos,
+		push: steps.ReviewedPush(repos, t.Reviewed), review: m.views[id].Unreviewed > 0})
+}
+
+func (d *mrBlocker) title() string { return "Merge request blocked" }
+
+func (d *mrBlocker) render(width, height int, sym symbolSet) string {
+	body := d.reason + "\n"
+	var names []string
+	for _, repo := range d.repos {
+		if len(repo.Unpushed) > 0 {
+			names = append(names, filepath.Base(repo.Path))
+		}
+	}
+	if len(names) == 0 {
+		return body + "\n" + keyHints(sym, "esc", "close")
+	}
+	body += strings.Join(names, ", ") + " · " + d.branch + "\n\n"
+	switch {
+	case d.push:
+		return body + "All outgoing commits reviewed. Push to origin/" + d.branch + "?\nThis updates the ticket branch only. It does not merge into dev.\n\n" + keyHints(sym, "y", "push", "esc", "cancel")
+	case d.review:
+		return body + "Review outgoing commits before pushing.\n\n" + keyHints(sym, "r", "review", "esc", "close")
+	default:
+		return body + "Some outgoing commits are outside the review queue. Check branch history before pushing manually.\n\n" + keyHints(sym, "esc", "close")
+	}
+}
+
+func (d *mrBlocker) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "esc", "n":
+		m.closeDialog()
+	case "r":
+		if d.review && !d.push {
+			m.closeDialog()
+			m.openReview(d.ticketID)
+		}
+	case "y":
+		if !d.push {
+			return nil
+		}
+		m.closeDialog()
+		m.status = "pushing reviewed commits…"
+		r := m.stepRunner()
+		return func() tea.Msg {
+			return stepStartedMsg{ticketID: d.ticketID, err: r.PushReviewed(context.Background(), d.ticketID, d.branch, d.repos)}
+		}
+	}
+	return nil
 }

@@ -16,11 +16,12 @@ import (
 
 // State is everything asanamux remembers.
 type State struct {
-	Version      int               `json:"version"`
-	LastProvider string            `json:"last_provider,omitempty"`
-	LastModels   map[string]string `json:"last_models,omitempty"`
-	LastEffort   string            `json:"last_effort,omitempty"`
-	Tickets      []Ticket          `json:"tickets"`
+	Version          int               `json:"version"`
+	PendingSelection string            `json:"pending_selection,omitempty"` // consumed once by the sidebar
+	LastProvider     string            `json:"last_provider,omitempty"`
+	LastModels       map[string]string `json:"last_models,omitempty"`
+	LastEffort       string            `json:"last_effort,omitempty"`
+	Tickets          []Ticket          `json:"tickets"`
 }
 
 // Ticket is one work item handed to asanamux.
@@ -78,6 +79,8 @@ type StepState struct {
 	Pane   string `json:"pane,omitempty"` // a command step's pane
 	// Started is when a running step started, for its elapsed time.
 	Started time.Time `json:"started,omitzero"`
+	// Tips records the branch tips covered by an agent or draft, by relative repo path.
+	Tips map[string]string `json:"tips,omitempty"`
 	// Links holds merge request URLs by repo path relative to the worktree.
 	Links map[string]string `json:"links,omitempty"`
 	// MRTarget and MROutput describe the last failed creation attempt.

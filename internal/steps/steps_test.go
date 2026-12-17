@@ -602,3 +602,121 @@ func TestMRFailureAfterGitDestination(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestPushReviewedPinsConfirmedCommits(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	e := setup(t)
+	e.r.Git = gitfacts.Git{Run: cmdrun.Exec{}}
+	e.r.Run = cmdrun.Exec{}
+	gittest.CloneAt(t, e.wt)
+	gittest.Git(t, e.wt, "checkout", "-qb", "fix/42")
+	gittest.Commit(t, e.wt, "first")
+	ctx := context.Background()
+	tk, err := e.r.load(ctx, "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	push := func() error { return e.r.PushReviewed(ctx, "42", "fix/42", tk.repos) }
+	if push() == nil {
+		t.Fatal("pushed unreviewed commit")
+	}
+	sha := tk.repos[0].Commits[0].SHA
+	_, err = e.r.Store.Update(func(s *state.State) error { s.Ticket("42").Reviewed = []string{sha}; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	gittest.Commit(t, e.wt, "second")
+	if push() == nil {
+		t.Fatal("pushed changed branch")
+	}
+	gittest.Git(t, e.wt, "reset", "--hard", sha)
+	if err := push(); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(gittest.Git(t, e.wt, "rev-parse", "origin/fix/42")); got != sha {
+		t.Fatal(got)
+	}
+}
+
+func TestFollowupMRAfterClosureResetsDependentChecks(t *testing.T) {
+	e := setup(t)
+	tk := mrTicket(e)
+	tk.p.Steps = []config.Step{mrStep, {Type: "check", Name: "release", After: "mr"}}
+	tk.t.Steps["mr"] = state.StepState{Status: "done", Closed: true, Links: map[string]string{".": "old"}}
+	e.done("release")
+	e.replies["glab"] = cmdrun.Result{Stdout: "https://gitlab/new"}
+	if err := e.r.mr(context.Background(), tk, mrStep, "next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.step(t, "mr"); got.Links["."] != "https://gitlab/new" || got.Closed || got.Status != "running" || e.step(t, "release").Status != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestPushReviewedChecksEveryRepoBeforePublishing(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	e := setup(t)
+	e.r.Run = cmdrun.Exec{}
+	e.r.Git = gitfacts.Git{Run: e.r.Run}
+	e.r.Cfg.Profiles = []config.Profile{{Name: "p", Repos: []string{"vendor/x"}}}
+	nested := filepath.Join(e.wt, "vendor/x")
+	var reviewed []string
+	for _, dir := range []string{e.wt, nested} {
+		gittest.CloneAt(t, dir)
+		gittest.Git(t, dir, "checkout", "-qb", "fix/42")
+		gittest.Commit(t, dir, "initial")
+		gittest.Git(t, dir, "push", "-q", "origin", "fix/42")
+		gittest.Commit(t, dir, "second-"+filepath.Base(dir))
+		reviewed = append(reviewed, strings.TrimSpace(gittest.Git(t, dir, "rev-parse", "HEAD")))
+	}
+	ctx := context.Background()
+	tk, err := e.r.load(ctx, "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ReviewedPush(tk.repos, reviewed[:1]) {
+		t.Fatal("accepted incomplete review")
+	}
+	_, err = e.r.Store.Update(func(s *state.State) error { s.Ticket("42").Reviewed = reviewed; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := strings.TrimSpace(gittest.Git(t, nested, "remote", "get-url", "origin"))
+	gittest.Git(t, origin, "update-ref", "-d", "refs/heads/fix/42")
+	if err := e.r.PushReviewed(ctx, "42", "fix/42", tk.repos); err == nil || !strings.Contains(err.Error(), "origin changed") {
+		t.Fatal(err)
+	}
+	if strings.Contains(gittest.Git(t, e.wt, "ls-remote", "origin", "refs/heads/fix/42"), reviewed[0]) {
+		t.Fatal("published before preflight finished")
+	}
+}
+
+func TestFollowUpDraftRemembersStartingTips(t *testing.T) {
+	e := setup(t, state.Chat{ID: "c", Kind: "fix", Pane: "%5"})
+	e.done("comment")
+	tk := mrTicket(e)
+	step := profile.Steps[3]
+	ctx := context.Background()
+	if _, err := e.r.start(ctx, tk, step, ""); err != nil {
+		t.Fatal(err)
+	}
+	if prompt := cmdrun.StdinText(e.calls("tmux load-buffer")[0]); !strings.Contains(prompt, "follow-up") {
+		t.Fatal(prompt)
+	}
+	file, err := e.r.draftFile("42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("Updated on dev"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tk.repos[0].Commits = append(tk.repos[0].Commits, gitfacts.Commit{SHA: "new"})
+	if saved, err := e.r.Poll(ctx, "42", e.panes, tk.repos, false); err != nil || !saved {
+		t.Fatal(saved, err)
+	}
+	if got := e.step(t, "comment"); got.Status != "done" || got.Tips["."] != "a" || got.Tips["vendor/x"] != "b" {
+		t.Fatal(got)
+	}
+}

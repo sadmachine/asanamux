@@ -52,6 +52,9 @@ type StepView struct {
 	Key, Type  string
 	Status     Status
 	Detail     string
+	FollowUp   bool   // optional comment after changes, still counts as done
+	CanRepeat  bool   // completed with prerequisites still satisfied
+	Blocked    string // MR creation or update blocker, independent of provider status
 	Hidden     bool
 	MRActivity prs.Activity
 }
@@ -86,13 +89,14 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 	commits, unpushed := 0, 0
 	for _, r := range f.Repos {
 		commits += len(r.Commits)
-		unpushed += r.Unpushed
+		unpushed += len(r.Unpushed)
 		for _, c := range r.Commits {
 			if !reviewed[c.SHA] {
 				v.Unreviewed++
 			}
 		}
 	}
+	tips := gitfacts.Tips(f.Repos)
 	finished := map[string]bool{}
 	allBefore := true
 	hide := false
@@ -107,6 +111,12 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 		case s.Type == config.StepReview && stored.Status == state.StatusDone && v.Unreviewed > 0:
 			sv.Status = Available
 			v.Reasons = append(v.Reasons, Count(v.Unreviewed, "new commit")+" since review")
+		case s.Type == config.StepAgent && !s.Auto && stored.Status == state.StatusDone && changedTips(stored.Tips, tips):
+			sv.Status = ifAvailable(allBefore || finished[s.After])
+			sv.Detail = "new commits"
+			if sv.Status == Available {
+				v.Reasons = append(v.Reasons, sv.Key+" ready again")
+			}
 		case ok && stored.Status != "":
 			sv.Status, sv.Detail = Status(stored.Status), stored.Detail
 		case s.Type == config.StepReview:
@@ -115,6 +125,24 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 			sv.Status = ifAvailable(commits > 0 && unpushed == 0)
 		default:
 			sv.Status = ifAvailable(allBefore || finished[s.After])
+		}
+		sv.FollowUp = s.Type == config.StepDraft && sv.Status == Done && !t.Draft && changedTips(stored.Tips, tips)
+		if sv.Status == Done && (allBefore || finished[s.After]) {
+			switch s.Type {
+			case config.StepAgent, config.StepCommand, config.StepDraft, config.StepCheck:
+				sv.CanRepeat = true
+			}
+		}
+		if sv.Type == config.StepMR && sv.Status != Skipped {
+			switch {
+			case unpushed > 0:
+				sv.Blocked = Count(unpushed, "unpushed commit")
+			case commits == 0 && (sv.Status == Pending || sv.Status == Failed):
+				sv.Blocked = "no commits on branch"
+			}
+			if sv.Blocked != "" && !sv.Hidden && (sv.Status == Running || v.Stage == "" && sv.Status != Done) {
+				v.Reasons = append(v.Reasons, sv.Key+" · "+sv.Blocked)
+			}
 		}
 		if sv.Type == config.StepMR && sv.Status == Running {
 			sv.MRActivity = prs.LinkedActivity(f.PRs, t.ID, stored.Links)
@@ -153,6 +181,19 @@ func Evaluate(p config.Profile, t state.Ticket, f Facts) View {
 	}
 	v.Group = group(v, t, f)
 	return v
+}
+
+func changedTips(previous, current map[string]string) bool {
+	// Old completions have no baseline. Leave them available for manual repeat.
+	if previous == nil {
+		return false
+	}
+	for rel, sha := range current {
+		if previous[rel] != sha {
+			return true
+		}
+	}
+	return false
 }
 
 func hasRequests(t state.Ticket) bool {

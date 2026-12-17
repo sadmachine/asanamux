@@ -22,7 +22,7 @@ func fuse(t *testing.T) config.Profile {
 }
 
 func repo(rel string, unpushed int, shas ...string) gitfacts.Repo {
-	r := gitfacts.Repo{Path: "/w/" + rel, Rel: rel, Unpushed: unpushed}
+	r := gitfacts.Repo{Path: "/w/" + rel, Rel: rel, Unpushed: shas[len(shas)-unpushed:]}
 	for _, s := range shas {
 		r.Commits = append(r.Commits, gitfacts.Commit{SHA: s, Subject: "s " + s})
 	}
@@ -98,7 +98,7 @@ func TestUnpushedBlocksMR(t *testing.T) {
 	if v := Evaluate(fuse(t), tk, f); v.Steps[4].Status != Pending {
 		t.Fatal(statuses(v))
 	}
-	f.Repos[1].Unpushed = 0
+	f.Repos[1].Unpushed = nil
 	if v := Evaluate(fuse(t), tk, f); v.Steps[4].Status != Available {
 		t.Fatal(statuses(v))
 	}
@@ -126,8 +126,8 @@ func TestAfterUnlocksStep(t *testing.T) {
 }
 
 func TestDoneButUnpushed(t *testing.T) {
-	tk := state.Ticket{Steps: done("fix", "review", "dev push", "ticket comment", "mr"), Reviewed: []string{"a"}}
-	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 2, "a")}})
+	tk := state.Ticket{Steps: done("fix", "review", "dev push", "ticket comment", "mr"), Reviewed: []string{"a", "b"}}
+	v := Evaluate(fuse(t), tk, Facts{Repos: []gitfacts.Repo{repo(".", 2, "a", "b")}})
 	if v.Stage != "" || !reflect.DeepEqual(v.Reasons, []string{"done but 2 unpushed"}) || v.Group != NeedsYou {
 		t.Fatalf("%+v", v)
 	}
@@ -212,5 +212,21 @@ func TestLabels(t *testing.T) {
 	v := Evaluate(p, state.Ticket{}, Facts{Repos: both})
 	if !reflect.DeepEqual(v.Labels, []string{"xplat", "society"}) {
 		t.Fatal(v.Labels)
+	}
+}
+
+func TestNewTipReopensDevPushWithoutLosingMR(t *testing.T) {
+	tk := state.Ticket{Steps: done("fix", "review", "ticket comment"), Reviewed: []string{"a"}}
+	tk.Steps["dev push"] = state.StepState{Status: "done", Tips: map[string]string{".": "a"}}
+	tk.Steps["mr"] = state.StepState{Status: "running", Links: map[string]string{".": "url"}}
+	f := Facts{Repos: []gitfacts.Repo{repo(".", 1, "a", "b")}}
+	v := Evaluate(fuse(t), tk, f)
+	if v.Stage != "review" || v.Steps[2].Status != Pending || v.Steps[4].Blocked != "1 unpushed commit" {
+		t.Fatal(v)
+	}
+	tk.Reviewed = append(tk.Reviewed, "b")
+	v = Evaluate(fuse(t), tk, f)
+	if v.Stage != "dev push" || v.Steps[2].Status != Available || v.Steps[3].Status != Done || v.Steps[4].Status != Running || v.Group != NeedsYou {
+		t.Fatal(v)
 	}
 }

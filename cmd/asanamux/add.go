@@ -19,6 +19,7 @@ import (
 // runAdd hands a ticket to asanamux, or updates one already handed over.
 func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Config, run cmdrun.Runner, stdout io.Writer) error {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	selectTicket := fs.Bool("select", false, "select the ticket in the sidebar")
 	id := fs.String("id", "", "ticket id (required)")
 	title := fs.String("title", "", "ticket title (required)")
 	url := fs.String("url", "", "ticket URL")
@@ -71,6 +72,9 @@ func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Confi
 			t = &s.Tickets[len(s.Tickets)-1]
 		}
 		t.Title, t.URL, t.Branch, t.Repo, t.Profile, t.Archived = *title, *url, *branch, top, profile.Name, false
+		if *selectTicket {
+			s.PendingSelection = *id
+		}
 		if ctxPath != "" {
 			t.ContextFile = ctxPath
 		}
@@ -81,4 +85,22 @@ func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Confi
 	}
 	fmt.Fprintln(stdout, *id)
 	return nil
+}
+
+func runSelect(args []string, st state.Store) error {
+	if len(args) != 1 {
+		return errors.New("usage: asanamux select <id>")
+	}
+	id := args[0]
+	if err := state.ValidID(id); err != nil {
+		return fmt.Errorf("select: %w", err)
+	}
+	_, err := st.Update(func(s *state.State) error {
+		if t := s.Ticket(id); t == nil || t.Archived {
+			return fmt.Errorf("select: ticket %q is not open", id)
+		}
+		s.PendingSelection = id
+		return nil
+	})
+	return err
 }
