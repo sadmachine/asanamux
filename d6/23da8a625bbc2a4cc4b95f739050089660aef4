@@ -1,0 +1,22 @@
+internal/ui/summary.go
+  s_28bbb8e90c43aa::t_c007ae34e12f8a 241-242
+internal/ui/summary_test.go
+  s_28bbb8e90c43aa::t_0bdd16993fee8f 12
+  s_28bbb8e90c43aa::t_4e678c0f0bda44 42-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d623da8a625bbc2a4cc4b95f739050089660aef4",
+  "prompts": {},
+  "sessions": {
+    "s_28bbb8e90c43aa": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-9f73af28-be84-4829-a7db-87ce9aaa0318",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
