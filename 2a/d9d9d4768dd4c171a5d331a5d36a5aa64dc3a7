@@ -1,0 +1,28 @@
+README.md
+  s_e010994ac62d3c::t_a167c7b6a6a68c 111-112,144
+internal/ui/chrome.go
+  s_e010994ac62d3c::t_a167c7b6a6a68c 203-204
+internal/ui/model.go
+  s_e010994ac62d3c::t_a167c7b6a6a68c 72-80,194-198,219,396-397,399-400,472-473,504-505,695-712
+  s_e010994ac62d3c::t_d91dbe1428e2df 213-216
+internal/ui/rows.go
+  s_e010994ac62d3c::t_a167c7b6a6a68c 4-5,47,61,128-131,134
+internal/ui/view.go
+  s_e010994ac62d3c::t_a167c7b6a6a68c 177-178,180
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2ad9d9d4768dd4c171a5d331a5d36a5aa64dc3a7",
+  "prompts": {},
+  "sessions": {
+    "s_e010994ac62d3c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2859c-5683-7c40-b155-92b89b389c90",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
