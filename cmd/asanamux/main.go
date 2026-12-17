@@ -19,8 +19,9 @@ var version = "dev"
 const usage = `usage:
   asanamux                                         open the asanamux tmux session
   asanamux add --id <id> --title <title> --repo <path> [--url <url>]
-               [--branch <branch>] [--context-file <markdown>]
+               [--branch <branch>] [--context-file <markdown>] [--select]
                                                    hand a ticket to asanamux, or update it
+  asanamux select <id>                             select an open ticket in the sidebar
   asanamux ui                                      run the sidebar (used by the asanamux session)
   asanamux summary [<id>]                          show a ticket summary (used by the work pane)
   asanamux check                                   load the config and state (used before a reload)
@@ -44,11 +45,13 @@ func run(args []string) int {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
-	case "", "add", "summary", "ui", "check":
+	case "", "add", "select", "summary", "ui", "check":
 		err = withDeps(func(cfg config.Config, st state.Store) error {
 			switch name {
 			case "add":
 				return runAdd(ctx, args[1:], st, cfg, cmdrun.Exec{}, os.Stdout)
+			case "select":
+				return runSelect(args[1:], st)
 			case "summary":
 				return runSummary(ctx, args[1:], st, cfg)
 			case "ui":

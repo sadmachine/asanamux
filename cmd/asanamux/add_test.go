@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -131,5 +132,61 @@ func TestAddCopiesContext(t *testing.T) {
 	}
 	if fi, _ := os.Stat(s.Ticket("42").ContextFile); fi.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v", fi.Mode())
+	}
+}
+
+func TestAddSelect(t *testing.T) {
+	st := state.Store{Dir: t.TempDir()}
+	repo := gitRepo(t)
+	for _, tc := range []struct {
+		id           string
+		selectTicket bool
+		want         string
+	}{
+		{"1", false, ""},
+		{"2", true, "2"},
+		{"1", false, "2"},
+		{"1", true, "1"},
+	} {
+		args := []string{"--id", tc.id, "--title", "Ticket", "--repo", repo}
+		if tc.selectTicket {
+			args = append(args, "--select")
+		}
+		if err := add(t, st, args...); err != nil {
+			t.Fatal(err)
+		}
+		s, err := st.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.PendingSelection != tc.want {
+			t.Fatalf("add %v: pending selection = %q, want %q", args, s.PendingSelection, tc.want)
+		}
+	}
+}
+
+func TestSelectOpenTicket(t *testing.T) {
+	st := state.Store{Dir: t.TempDir()}
+	before, err := st.Update(func(s *state.State) error {
+		s.Tickets = []state.Ticket{{ID: "1", Title: "Keep me", Chats: []state.Chat{{ID: "live"}}}, {ID: "2", Archived: true}}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runSelect([]string{"1"}, st); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{nil, {"1", "2"}, {"../bad"}, {"2"}, {"missing"}} {
+		if err := runSelect(args, st); err == nil {
+			t.Fatalf("select %v succeeded", args)
+		}
+	}
+	s, err := st.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.PendingSelection != "1" || !reflect.DeepEqual(s.Tickets, before.Tickets) {
+		t.Fatalf("unexpected state: %+v", s)
 	}
 }

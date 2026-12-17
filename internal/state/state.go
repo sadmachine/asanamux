@@ -16,10 +16,11 @@ import (
 
 // State is everything asanamux remembers.
 type State struct {
-	Version      int      `json:"version"`
-	LastProvider string   `json:"last_provider,omitempty"`
-	LastEffort   string   `json:"last_effort,omitempty"`
-	Tickets      []Ticket `json:"tickets"`
+	Version          int      `json:"version"`
+	PendingSelection string   `json:"pending_selection,omitempty"` // consumed once by the sidebar
+	LastProvider     string   `json:"last_provider,omitempty"`
+	LastEffort       string   `json:"last_effort,omitempty"`
+	Tickets          []Ticket `json:"tickets"`
 }
 
 // Ticket is one work item handed to asanamux.

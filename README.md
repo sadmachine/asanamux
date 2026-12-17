@@ -39,15 +39,24 @@ asanamux            # open (or attach to) the asanamux tmux session
 ```
 
 `asanamux add` hands a ticket over, or updates one already handed over.
-From asanamate, an action does it for the selected ticket:
+Use `asanamux add --select` to select the ticket after adding or updating it.
+Use `asanamux select 3141` to switch to an existing ticket without changing
+its details. Missing and archived tickets return an error.
+
+Both commands queue a one-time selection. The latest request wins. The
+sidebar applies it on startup or the next refresh after any dialog closes.
+It opens Waiting or clears a filter if needed to reveal the ticket. Neither
+command attaches to tmux. Run `asanamux select 3141 && asanamux` to attach too.
+
+From asanamate, this action hands off the selected ticket and opens asanamux:
 
 ```toml
 # ~/.config/asanamate/actions/asanamux.toml
 name = "Hand to asanamux"
 key = "m"
-mode = "background"
+mode = "foreground"
 repo = true
-command = 'asanamux add --id "$ASANAMATE_GID" --title "$ASANAMATE_TITLE" --url "$ASANAMATE_URL" --branch "$ASANAMATE_BRANCH" --repo "$ASANAMATE_REPO" --context-file "$ASANAMATE_TICKET_MD"'
+command = 'asanamux add --select --id "$ASANAMATE_GID" --title "$ASANAMATE_TITLE" --url "$ASANAMATE_URL" --branch "$ASANAMATE_BRANCH" --repo "$ASANAMATE_REPO" --context-file "$ASANAMATE_TICKET_MD" && asanamux'
 ```
 
 The `asanamux` session has the sidebar on the left and the work pane on
