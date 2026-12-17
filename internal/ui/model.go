@@ -59,6 +59,7 @@ type Model struct {
 	expanded map[string]bool
 	filter   string            // shows only tickets whose title or ID holds it
 	shown    string            // pane in the work slot
+	reader   tmux.WindowPane   // excludes saved draft editors
 	summary  map[string]string // ticket ID -> parked summary pane
 	hunk     map[string]hunkPane
 	status   string // what the last action said
@@ -99,7 +100,10 @@ func bgctx() context.Context { return context.Background() }
 
 type tickMsg struct{ gen int }
 
-type workPaneMsg struct{ pane string }
+type workPaneMsg struct {
+	pane   string
+	reader tmux.WindowPane
+}
 
 type spinMsg struct{}
 
@@ -120,12 +124,15 @@ func (m *Model) Init() tea.Cmd {
 	d := m.deps
 	findWork := func() tea.Msg {
 		panes, _ := d.Tmux.WindowPanes(context.Background(), d.SidebarPane)
+		var work workPaneMsg
 		for _, p := range panes {
-			if p != d.SidebarPane {
-				return workPaneMsg{p}
+			if p.ReaderTicket != "" {
+				work.reader = p
+			} else if p.ID != d.SidebarPane && work.pane == "" {
+				work.pane = p.ID
 			}
 		}
-		return workPaneMsg{}
+		return work
 	}
 	return tea.Batch(findWork, m.refresh(), tea.RequestBackgroundColor)
 }
@@ -163,9 +170,13 @@ func (m *Model) apply(s snapshotMsg) {
 // evaluate recomputes every ticket's workflow view and the rows.
 func (m *Model) evaluate() {
 	for _, t := range m.st.Tickets {
-		m.views[t.ID] = workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: m.repos[t.ID], PRs: m.prs, Agents: m.agents})
+		m.views[t.ID] = m.ticketView(t)
 	}
 	m.rebuild()
+}
+
+func (m *Model) ticketView(t state.Ticket) workflow.View {
+	return workflow.Evaluate(m.deps.profile(t), t, workflow.Facts{Repos: m.repos[t.ID], PRs: m.prs, Agents: m.agents})
 }
 
 // rebuild lays the rows out again, keeping the cursor on the same row, else
@@ -240,7 +251,14 @@ func (m *Model) move(delta int) {
 // Update handles keys, refresh results, and the refresh timer, then brings
 // the tmux status line and pane titles up to date.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	before, _ := m.selected()
+	wasZoomed := m.zoomed
 	model, cmd := m.update(msg)
+	after, ok := m.selected()
+	_, startup := msg.(workPaneMsg)
+	if ok && !m.zoomed && (startup || wasZoomed || before.TicketID != after.TicketID) {
+		m.followTicket(after.TicketID)
+	}
 	m.syncChrome()
 	return model, cmd
 }
@@ -250,6 +268,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case workPaneMsg:
+		m.reader = msg.reader
 		if msg.pane != "" {
 			m.shown = msg.pane
 		}
@@ -390,7 +409,14 @@ func (m *Model) key(k string) tea.Cmd {
 			return m.show(r)
 		}
 	case "ticket":
-		if r, ok := m.selected(); ok {
+		if m.fail(m.syncReader()) {
+			return nil
+		}
+		if m.reader.ID != "" {
+			if !m.fail(m.deps.Tmux.Kill(bgctx(), m.reader.ID)) {
+				m.reader = tmux.WindowPane{}
+			}
+		} else if r, ok := m.selected(); ok {
 			if err := m.openTicket(r.TicketID, false); err != nil {
 				m.openDialog(ticketError(err.Error()))
 			}
@@ -471,6 +497,28 @@ func (m *Model) reload() tea.Cmd {
 // Reloading reports whether the sidebar quit to be started again.
 func (m *Model) Reloading() bool { return m.reloading }
 
+// syncReader forgets a reader closed or moved out of the sidebar window
+// since the last snapshot. Never replace a draft editor or a work pane.
+func (m *Model) syncReader() error {
+	if m.reader.ID == "" {
+		return nil
+	}
+	panes, err := m.deps.Tmux.WindowPanes(bgctx(), m.deps.SidebarPane)
+	if err == nil && !slices.Contains(panes, m.reader) {
+		m.reader = tmux.WindowPane{}
+	}
+	return err
+}
+
+func (m *Model) followTicket(id string) {
+	if m.reader.ID == "" || m.reader.ReaderTicket == id {
+		return
+	}
+	if !m.fail(m.syncReader()) && m.reader.ID != "" {
+		m.fail(m.openTicket(id, false))
+	}
+}
+
 func (m *Model) openTicket(id string, comment bool) error {
 	bin, err := exec.LookPath("asanamate")
 	switch {
@@ -478,20 +526,35 @@ func (m *Model) openTicket(id string, comment bool) error {
 		return errors.New("Install asanamate and make sure it is on PATH.")
 	case id == "" || strings.Trim(id, "0123456789") != "":
 		return errors.New("Asanamate needs a numeric Asana ticket ID.")
-	case m.shown == "":
-		return errors.New("Open a work pane with Enter first.")
-	default:
-		argv := []string{bin, "read"}
-		if comment {
-			argv = append(argv, "--comment")
+	}
+	argv := []string{bin, "read"}
+	if comment {
+		argv = append(argv, "--comment")
+	}
+	spec := tmux.PaneSpec{Argv: append(argv, id)}
+	ctx, client := bgctx(), m.deps.Tmux
+	pane := m.reader.ID
+	if comment || pane == "" {
+		if m.shown == "" {
+			return errors.New("Open a work pane with Enter first.")
 		}
-		pane, err := m.deps.Tmux.Split(bgctx(), m.shown, 0, tmux.PaneSpec{Argv: append(argv, id)})
-		if err == nil {
-			title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
-			_ = m.deps.Tmux.SetOptions(bgctx(), tmux.Option{Flags: "-p", Target: pane, Name: titleOption, Value: title})
+		pane, err = client.Split(ctx, m.shown, 0, spec)
+		if err == nil && !comment {
+			m.fail(client.Focus(ctx, m.deps.SidebarPane))
 		}
+	} else {
+		err = client.Respawn(ctx, pane, spec)
+	}
+	if err != nil {
 		return err
 	}
+	title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
+	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title}}
+	if !comment {
+		m.reader = tmux.WindowPane{ID: pane, ReaderTicket: id}
+		opts = append(opts, tmux.Option{Flags: "-p", Target: pane, Name: tmux.ReaderOption, Value: id})
+	}
+	return client.SetOptions(ctx, opts...)
 }
 
 func (m *Model) onWaitingHeader() bool {

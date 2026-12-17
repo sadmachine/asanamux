@@ -299,11 +299,25 @@ func (c Client) Attach(ctx context.Context, name string) error {
 	return syscall.Exec(bin, append(c.base(), "attach-session", "-t", "="+name), os.Environ())
 }
 
-// WindowPanes lists the panes in the window holding target.
-func (c Client) WindowPanes(ctx context.Context, target string) ([]string, error) {
-	out, err := c.tmux(ctx, nil, "list-panes", "-t", target, "-F", "#{pane_id}")
+// ReaderOption records the ticket shown by the sidebar's toggleable reader.
+const ReaderOption = "@asanamux-reader"
+
+type WindowPane struct {
+	ID, ReaderTicket string
+}
+
+// WindowPanes lists live panes in the window holding target.
+func (c Client) WindowPanes(ctx context.Context, target string) ([]WindowPane, error) {
+	out, err := c.tmux(ctx, nil, "list-panes", "-t", target, "-f", "#{!=:#{pane_dead},1}", "-F", "#{pane_id}\t#{"+ReaderOption+"}")
 	if err != nil {
 		return nil, err
 	}
-	return strings.Fields(out), nil
+	var panes []WindowPane
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		id, ticket, _ := strings.Cut(line, "\t")
+		if id != "" {
+			panes = append(panes, WindowPane{ID: id, ReaderTicket: ticket})
+		}
+	}
+	return panes, nil
 }
