@@ -52,6 +52,15 @@ type Feedback struct {
 	Reply     string    `json:"reply,omitempty"`
 }
 
+// AcknowledgeReply clears the feedback when it holds the reply in seen. A
+// reply that arrived after seen was read stays.
+func (t *Ticket) AcknowledgeReply(seen *Feedback) {
+	f := t.Feedback
+	if f != nil && seen != nil && f.Reply != "" && f.Reply == seen.Reply && f.Since.Equal(seen.Since) && f.CommentID == seen.CommentID {
+		t.Feedback = nil
+	}
+}
+
 // Chat is one agent session under a ticket.
 type Chat struct {
 	ID        string          `json:"id"`

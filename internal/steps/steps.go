@@ -157,6 +157,14 @@ func (r Runner) startSelected(ctx context.Context, ticketID, stepKey, target str
 	} else if sv.Status != workflow.Available && sv.Status != workflow.Failed {
 		return "", fmt.Errorf("%s is %s", stepKey, sv.Status)
 	}
+	if _, err := r.Store.Update(func(s *state.State) error {
+		if t := s.Ticket(ticketID); t != nil {
+			t.AcknowledgeReply(tk.t.Feedback)
+		}
+		return nil
+	}); err != nil {
+		return "", err
+	}
 	return r.start(ctx, tk, tk.p.Steps[i], target)
 }
 

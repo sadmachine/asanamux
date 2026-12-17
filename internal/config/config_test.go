@@ -147,10 +147,10 @@ func TestExampleConfigLoads(t *testing.T) {
 	if len(vendor.Labels) != 1 || vendor.Labels[0] != (Label{Path: ".", Label: "xplat"}) {
 		t.Fatalf("vendor labels: %+v", vendor.Labels)
 	}
-	if len(vendor.Steps) != 5 || len(society.Steps) != 6 {
+	if len(vendor.Steps) != 6 || len(society.Steps) != 6 {
 		t.Fatalf("step counts: vendor %d, society %d", len(vendor.Steps), len(society.Steps))
 	}
-	for i, key := range []string{"fix", "review", "dev push", "ticket comment", "mr"} {
+	for i, key := range []string{"fix", "review", "dev push", "ticket comment", "mr", "release"} {
 		if vendor.Steps[i].Key() != key || vendor.Steps[i].Type != society.Steps[i].Type {
 			t.Errorf("vendor step %d: want %q of type %q, got %+v", i, key, society.Steps[i].Type, vendor.Steps[i])
 		}

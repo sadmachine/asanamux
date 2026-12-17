@@ -74,6 +74,10 @@ The shortcut requires `asanamate` on your `PATH`.
 
 ### Changed
 
+**Running or marking a step acknowledges a feedback reply.** A ticket no
+longer stays under Needs you for a reply you already acted on, so a merge
+request wait moves it to Waiting and auto steps such as release can start.
+
 **Friendlier asanamux dialogs.** The new chat form (`c`) explains fix and
 explore, says what the prompt is built from, and keeps the line breaks of
 pasted context. `?` groups the keys and dims the ones that do not apply to
