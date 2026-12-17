@@ -30,7 +30,7 @@ var actions = []action{
 	{name: "next", group: "Steps", help: "run this or the next step"},
 	{name: "mark", group: "Steps", help: "mark done or skipped", rows: []RowKind{StepRow}},
 	{name: "dismiss", group: "Steps", help: "dismiss draft badge"},
-	{name: "review", group: "Review", help: "start review"},
+	{name: "review", group: "Review", help: "open review commits"},
 	{name: "reviewed", group: "Review", help: "mark reviewed", rows: []RowKind{CommitRow}},
 	{name: "next_commit", group: "Review", help: "next commit", rows: []RowKind{CommitRow}},
 	{name: "prev_commit", group: "Review", help: "previous commit", rows: []RowKind{CommitRow}},

@@ -65,7 +65,7 @@ func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 				open = t.ID == focus
 			}
 			if open {
-				rows = append(rows, ticketTree(t, v, repos[t.ID])...)
+				rows = append(rows, ticketTree(t, v, repos[t.ID], expanded[t.ID])...)
 			}
 		}
 	}
@@ -74,7 +74,7 @@ func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 
 // ticketTree lists a ticket's steps, each with the entries nested under it,
 // marked for the tree lines.
-func ticketTree(t state.Ticket, v workflow.View, repos []gitfacts.Repo) []Row {
+func ticketTree(t state.Ticket, v workflow.View, repos []gitfacts.Repo, explicitlyExpanded bool) []Row {
 	var kids [][]Row // each a parent followed by its nested entries
 	nested := map[string]bool{}
 	for _, s := range v.Steps {
@@ -88,7 +88,8 @@ func ticketTree(t state.Ticket, v workflow.View, repos []gitfacts.Repo) []Row {
 				nested[c.ID] = true
 			}
 		}
-		if s.Type == config.StepReview && (s.Status == workflow.Available || s.Status == workflow.Running) {
+		if s.Type == config.StepReview && (s.Status == workflow.Available || s.Status == workflow.Running ||
+			(explicitlyExpanded && s.Status == workflow.Done)) {
 			for _, r := range repos {
 				for _, c := range r.Commits {
 					k = append(k, Row{Kind: CommitRow, TicketID: t.ID, SHA: c.SHA})

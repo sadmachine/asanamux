@@ -140,7 +140,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
-| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section |
+| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section. Explicitly expanding a ticket shows completed review commits |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
@@ -148,7 +148,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the selected step, inspect a blocked MR, or confirm a repeat of a completed step. On the ticket row, run the next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
-| `r` | review: open the first unreviewed commit |
+| `r` | open the first unreviewed commit, or show all reviewed commits and open the first |
 | `space` | mark the selected commit reviewed and open the next unreviewed commit on this ticket |
 | `]` / `[` | next or previous commit |
 | `+` | expand the commit message shown below Hunk. Scroll with `j`/`k` or arrow keys, jump with `Home`/`End`, and press `Esc` to return |
