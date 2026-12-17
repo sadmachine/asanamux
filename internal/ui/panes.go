@@ -142,12 +142,13 @@ func (m *Model) restoreSplits(id string) {
 	var splits []string
 	var preview string
 	for pane, info := range m.panes {
-		if info.Session != tmux.Park || info.Dead || info.Owner != "split/"+id {
+		if info.Session != tmux.Park || info.Owner != "split/"+id {
 			continue
 		}
+		// Process-free previews can report pane_dead on older tmux versions.
 		if info.DescriptionSHA != "" {
 			preview = pane
-		} else {
+		} else if !info.Dead {
 			splits = append(splits, pane)
 		}
 	}
