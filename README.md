@@ -134,7 +134,7 @@ exits 0 in its repo. Step types:
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
 | `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
-| `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, any other exit fails |
+| `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, other exits retry automatically with `auto = true` |
 
 Asanamux sends prompts verbatim after expanding placeholders. For profiles
 shared by Claude Code and Codex, name skills in plain language, such as
@@ -151,7 +151,12 @@ minute, asanamux matches those URLs against `pull_requests.commands`.
 Open, draft, and missing requests keep the step running.
 
 A `check` step runs without a pane or agent. It has a one-minute timeout.
-Press `n` to retry a failed check. Use an executable or explicitly invoke
+With `auto = true`, errors and timeouts leave the check running. The sidebar
+shows the last error until the command exits 0 or 1. Previously failed
+automatic checks resume on the next poll. For manual checks, press `n` to
+retry after an error.
+
+Use an executable or explicitly invoke
 a shell. For example, to wait for two branch tips to have identical trees
 in the ticket worktree, add this to a profile:
 

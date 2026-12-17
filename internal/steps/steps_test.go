@@ -444,6 +444,32 @@ func TestMRWaitsForClosureThenRelease(t *testing.T) {
 	check("mr")
 }
 
+func TestAutoCheckRecoversFromSavedFailure(t *testing.T) {
+	e := setup(t)
+	e.r.Cfg.Profiles[0].Steps = []config.Step{{Type: "check", Name: "release", Auto: true, Check: []string{"probe"}}}
+	_, err := e.r.Store.Update(func(s *state.State) error {
+		s.Ticket("42").Steps["release"] = state.StepState{Status: state.StatusFailed, Detail: "offline"}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	poll := func(code int, wantStatus, wantDetail string) {
+		t.Helper()
+		e.replies["probe"] = cmdrun.Result{ExitCode: code, Stderr: "unreachable\r\ndetails"}
+		if _, err := e.r.Poll(context.Background(), "42", nil, nil, true); err != nil {
+			t.Fatal(err)
+		}
+		if got := e.step(t, "release"); got.Status != wantStatus || got.Detail != wantDetail {
+			t.Fatalf("exit %d: %+v", code, got)
+		}
+	}
+	poll(2, state.StatusRunning, "unreachable")
+	poll(1, state.StatusRunning, "")
+	poll(2, state.StatusRunning, "unreachable")
+	poll(0, state.StatusDone, "")
+}
+
 func TestCheckExitStatusAndRetry(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
