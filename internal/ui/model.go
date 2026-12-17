@@ -45,24 +45,26 @@ func (d Deps) profile(t state.Ticket) config.Profile {
 
 // Model is the sidebar's Bubble Tea model.
 type Model struct {
-	deps     Deps
-	sym      symbolSet
-	st       state.State
-	views    map[string]workflow.View
-	repos    map[string][]gitfacts.Repo
-	agents   map[string]agentsrc.Row
-	prs      []prs.PR
-	panes    map[string]tmux.PaneInfo
-	rows     []Row
-	cursor   int
-	offset   int // first row drawn
-	expanded map[string]bool
-	filter   string            // shows only tickets whose title or ID holds it
-	shown    string            // pane in the work slot
-	reader   tmux.WindowPane   // excludes saved draft editors
-	summary  map[string]string // ticket ID -> parked summary pane
-	hunk     map[string]hunkPane
-	status   string // what the last action said
+	deps        Deps
+	sym         symbolSet
+	st          state.State
+	views       map[string]workflow.View
+	repos       map[string][]gitfacts.Repo
+	agents      map[string]agentsrc.Row
+	prs         []prs.PR
+	panes       map[string]tmux.PaneInfo
+	rows        []Row
+	cursor      int
+	offset      int // first row drawn
+	expanded    map[string]bool
+	filter      string          // shows only tickets whose title or ID holds it
+	shown       string          // pane in the work slot
+	reader      tmux.WindowPane // excludes saved draft editors
+	description tmux.WindowPane
+	previewSize string
+	summary     map[string]string // ticket ID -> parked summary pane
+	hunk        map[string]hunkPane
+	status      string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
 	refreshErr string
@@ -97,8 +99,8 @@ func bgctx() context.Context { return context.Background() }
 type tickMsg struct{ gen int }
 
 type workPaneMsg struct {
-	pane   string
-	reader tmux.WindowPane
+	pane                string
+	reader, description tmux.WindowPane
 }
 
 type spinMsg struct{}
@@ -122,7 +124,9 @@ func (m *Model) Init() tea.Cmd {
 		panes, _ := d.Tmux.WindowPanes(context.Background(), d.SidebarPane)
 		var work workPaneMsg
 		for _, p := range panes {
-			if p.ReaderTicket != "" {
+			if p.DescriptionSHA != "" {
+				work.description = p
+			} else if p.ReaderTicket != "" {
 				work.reader = p
 			} else if p.ID != d.SidebarPane && work.pane == "" {
 				work.pane = p.ID
@@ -155,6 +159,7 @@ func (m *Model) apply(s snapshotMsg) {
 	m.st, m.repos, m.agents, m.prs = s.state, s.repos, s.agents, s.prs
 	if s.panes != nil {
 		m.panes = s.panes
+		m.syncDescription()
 	}
 	m.refreshErr = ""
 	if len(s.errs) > 0 {
@@ -260,7 +265,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case workPaneMsg:
-		m.reader = msg.reader
+		m.reader, m.description = msg.reader, msg.description
 		if msg.pane != "" {
 			m.shown = msg.pane
 		}
@@ -408,6 +413,8 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			m.openChatDialog(r.TicketID)
 		}
+	case "description":
+		m.expandDescription()
 	case "review", "reviewed", "next_commit", "prev_commit", "note":
 		return m.reviewKey(m.action(k))
 	case "next":
@@ -663,6 +670,7 @@ func (m *Model) display(pane string) {
 	ctx := context.Background()
 	m.syncPanes()
 	if _, ok := m.panes[m.shown]; !ok || m.shown == "" {
+		m.closeDescription()
 		slot, err := m.deps.Tmux.Split(ctx, m.deps.SidebarPane, m.deps.Cfg.Sidebar.Width, tmux.PaneSpec{Argv: []string{m.deps.Self, "summary"}})
 		if m.fail(err) {
 			return
@@ -674,6 +682,7 @@ func (m *Model) display(pane string) {
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
+	m.closeDescription()
 	old := m.shown
 	m.shown = pane
 	if m.panes[old].Summary {

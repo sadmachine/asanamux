@@ -49,6 +49,12 @@ func (g Git) hasRef(ctx context.Context, repo, ref string) bool {
 	return err == nil && r.ExitCode == 0
 }
 
+// Body reads only the requested commit's description, preserving indentation.
+func (g Git) Body(ctx context.Context, repo, sha string) (string, error) {
+	body, err := g.out(ctx, repo, "show", "-s", "--no-notes", "--no-show-signature", "--format=%b", "--end-of-options", sha, "--")
+	return strings.TrimRight(body, "\r\n"), err
+}
+
 // Candidates returns the worktree and every repo the patterns match under
 // it, in that order, skipping paths that are not git checkouts.
 func (g Git) Candidates(worktree string, repos []string) []string {

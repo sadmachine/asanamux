@@ -167,7 +167,7 @@ func (m *Model) crumb() string {
 			parts = append(parts, tmuxText(c.Kind), tmuxText(chatName(*c)))
 		}
 	case CommitRow:
-		repo, _ := m.commit(t.ID, r.SHA)
+		repo, _, _ := m.commit(t.ID, r.SHA)
 		parts = append(parts, tmuxText(m.repoLabel(t, repo.Rel)), tc("fg=magenta", r.SHA[:min(7, len(r.SHA))]))
 	}
 	return strings.Join(parts, sep)
