@@ -216,14 +216,17 @@ func (d *chatDialog) render(width, height int, sym symbolSet) string {
 	focus := d.fields()[d.focus]
 	labelW := 15
 	valueW := max(10, width-labelW-2)
-	indent := strings.Repeat(" ", labelW+1)
 	line := func(id, label, value string) {
 		mark, style := " ", muted
 		if id == focus {
 			mark, style = accent.Render(sym.marker), accent
 		}
 		prefix := mark + style.Render(pad(truncate(label, labelW-1), labelW))
-		fields = append(fields, prefix+strings.ReplaceAll(value, "\n", "\n"+indent))
+		align := lipgloss.Top
+		if id == "extra" {
+			align = lipgloss.Center
+		}
+		fields = append(fields, lipgloss.JoinHorizontal(align, prefix, value))
 	}
 	help := lipgloss.NewStyle().Width(width - labelW - 1).Render(d.kindHelp())
 	line("kind", "Kind", segments(d.kinds, d.kind)+"\n"+muted.Render(help))
