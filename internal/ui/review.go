@@ -160,6 +160,7 @@ func (m *Model) toggleReviewed(ticketID, sha string) {
 			key = s.Key()
 		}
 	}
+	marked := false
 	all := review.Queue(m.repos[ticketID], nil)
 	st, err := m.deps.Store.Update(func(s *state.State) error {
 		tk := s.Ticket(ticketID)
@@ -169,6 +170,7 @@ func (m *Model) toggleReviewed(ticketID, sha string) {
 		if i := slices.Index(tk.Reviewed, sha); i >= 0 {
 			tk.Reviewed = slices.Delete(tk.Reviewed, i, i+1)
 		} else {
+			marked = true
 			tk.Reviewed = append(tk.Reviewed, sha)
 		}
 		done := len(all) > 0
@@ -193,6 +195,21 @@ func (m *Model) toggleReviewed(ticketID, sha string) {
 	}
 	m.st = st
 	m.evaluate()
+	if !marked || m.views[ticketID].Unreviewed == 0 {
+		return
+	}
+
+	// Wrap to earlier gaps when no later commit needs review.
+	reviewed := st.Ticket(ticketID).Reviewed
+	for offset := 1; offset < len(m.rows); offset++ {
+		i := (m.cursor + offset) % len(m.rows)
+		r := m.rows[i]
+		if r.Kind == CommitRow && r.TicketID == ticketID && !slices.Contains(reviewed, r.SHA) {
+			m.cursor = i
+			m.openCommit(ticketID, r.SHA)
+			return
+		}
+	}
 }
 
 // latestFixChat returns the newest fix chat with a live pane.

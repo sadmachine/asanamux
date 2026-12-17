@@ -149,7 +149,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `n` | run the selected step, inspect a blocked MR, or confirm a repeat of a completed step. On the ticket row, run the next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
-| `space` | mark the selected commit reviewed |
+| `space` | mark the selected commit reviewed and open the next unreviewed commit on this ticket |
 | `]` / `[` | next or previous commit |
 | `+` | expand the commit message shown below Hunk. Scroll with `j`/`k` or arrow keys, jump with `Home`/`End`, and press `Esc` to return |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
