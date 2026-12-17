@@ -41,21 +41,21 @@ func (m *Model) reviewKey(action string) tea.Cmd {
 }
 
 // commit finds a ticket's commit and the repo holding it.
-func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, bool) {
+func (m *Model) commit(ticketID, sha string) (gitfacts.Repo, gitfacts.Commit, bool) {
 	for _, r := range m.repos[ticketID] {
 		for _, c := range r.Commits {
 			if c.SHA == sha {
-				return r, true
+				return r, c, true
 			}
 		}
 	}
-	return gitfacts.Repo{}, false
+	return gitfacts.Repo{}, gitfacts.Commit{}, false
 }
 
 // openCommit shows sha in the ticket's Hunk window, reloading it in place
 // when one is already open on the same repo.
 func (m *Model) openCommit(ticketID, sha string) {
-	repo, ok := m.commit(ticketID, sha)
+	repo, _, ok := m.commit(ticketID, sha)
 	if !ok {
 		return
 	}
@@ -80,6 +80,9 @@ func (m *Model) openCommit(ticketID, sha string) {
 	}
 	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path, sha: sha}
 	m.display(pane)
+	if m.shown == pane {
+		m.showDescription(repo.Path, sha)
+	}
 	// Close the Hunk window for the other repo only once it is off screen.
 	if hp.pane != "" && hp.pane != pane && hp.pane != m.shown {
 		_ = m.deps.Tmux.Kill(ctx, hp.pane)

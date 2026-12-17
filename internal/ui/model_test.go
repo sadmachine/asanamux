@@ -92,7 +92,7 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 			if f.summary[id] {
 				mark = "1"
 			}
-			b.WriteString(id + "\t" + dead + "\t0\tasanamux\t" + mark + "\n")
+			b.WriteString(id + "\t" + dead + "\t0\tasanamux\t" + mark + "\t80x24\n")
 		}
 		return cmdrun.Result{Stdout: b.String()}, nil
 	case c.Argv[1] == "swap-pane" && (f.failSwap || !f.panes[c.Argv[4]] || !f.panes[c.Argv[6]]):

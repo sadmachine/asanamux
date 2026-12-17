@@ -210,11 +210,11 @@ func TestFocusKeyCanBeTurnedOff(t *testing.T) {
 // A config that gives another action the key of an action added later keeps
 // loading; the later action loses that default key.
 func TestLateActionsYieldTheirKeys(t *testing.T) {
-	c, err := Load(writeConfig(t, "[keys]\narchive = [\"g\"]\nnext = [\"T\"]\n"))
+	c, err := Load(writeConfig(t, "[keys]\narchive = [\"g\", \"+\"]\nnext = [\"T\"]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(c.Keys["top"]) != 0 || len(c.Keys["ticket"]) != 0 || c.Keys["bottom"][0] != "G" || c.Keys["filter"][0] != "/" {
+	if len(c.Keys["description"]) != 0 || len(c.Keys["top"]) != 0 || len(c.Keys["ticket"]) != 0 || c.Keys["bottom"][0] != "G" || c.Keys["filter"][0] != "/" {
 		t.Fatalf("keys: %v", c.Keys)
 	}
 }

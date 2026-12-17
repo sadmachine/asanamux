@@ -453,13 +453,8 @@ func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...str
 // renderCommit is a commit's review mark and subject, with the repo name
 // at the right. The next commit to review stands out.
 func (m *Model) renderCommit(r Row) (string, string) {
-	repo, _ := m.commit(r.TicketID, r.SHA)
-	subject := ""
-	for _, c := range repo.Commits {
-		if c.SHA == r.SHA {
-			subject = c.Subject
-		}
-	}
+	repo, c, _ := m.commit(r.TicketID, r.SHA)
+	subject := c.Subject
 	t := m.ticket(r.TicketID)
 	right := muted.Render(repoName(t, repo.Rel))
 	switch {

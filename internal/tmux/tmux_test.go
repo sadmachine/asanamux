@@ -57,13 +57,13 @@ func TestPasteWithoutEnter(t *testing.T) {
 
 func TestPanesParses(t *testing.T) {
 	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
-		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\n%4\t0\t\tasanamux\t1\n"}, nil
+		return cmdrun.Result{Stdout: "%3\t1\t2\tasanamux-park\t\t80x24\n%4\t0\t\tasanamux\t1\t90x30\n"}, nil
 	}}
 	got, err := (Client{Run: f}).Panes(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%3"].Summary || got["%4"].Dead || !got["%4"].Summary {
+	if !got["%3"].Dead || got["%3"].ExitStatus != 2 || got["%3"].Session != "asanamux-park" || got["%3"].Summary || got["%4"].Dead || !got["%4"].Summary || got["%4"].Size != "90x30" {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -168,12 +168,14 @@ func TestZoomOnlyWhenDifferent(t *testing.T) {
 }
 
 func TestWindowPanes(t *testing.T) {
-	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) { return cmdrun.Result{Stdout: "%1\t\n%2\t42\n"}, nil }}
+	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) {
+		return cmdrun.Result{Stdout: "%1\t\t\n%2\t42\t\n%3\t\tabc\n"}, nil
+	}}
 	got, err := (Client{Run: f}).WindowPanes(context.Background(), "%1")
-	if err != nil || len(got) != 2 || got[0].ID != "%1" || got[1] != (WindowPane{ID: "%2", ReaderTicket: "42"}) {
+	if err != nil || len(got) != 3 || got[2].DescriptionSHA != "abc" || got[0].ID != "%1" || got[1] != (WindowPane{ID: "%2", ReaderTicket: "42"}) {
 		t.Fatalf("%v %v", got, err)
 	}
-	if argv(f.Recorded()[0]) != "tmux list-panes -t %1 -f #{!=:#{pane_dead},1} -F #{pane_id}\t#{@asanamux-reader}" {
+	if argv(f.Recorded()[0]) != "tmux list-panes -t %1 -f #{!=:#{pane_dead},1} -F #{pane_id}\t#{@asanamux-reader}\t#{@asanamux-description}" {
 		t.Fatal(argv(f.Recorded()[0]))
 	}
 }

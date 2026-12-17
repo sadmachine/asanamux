@@ -32,6 +32,7 @@ var actions = []action{
 	{name: "reviewed", group: "Review", help: "mark reviewed", rows: []RowKind{CommitRow}},
 	{name: "next_commit", group: "Review", help: "next commit", rows: []RowKind{CommitRow}},
 	{name: "prev_commit", group: "Review", help: "previous commit", rows: []RowKind{CommitRow}},
+	{name: "description", group: "Review", help: "expand commit description"},
 	{name: "note", group: "Review", help: "note to fix chat", rows: []RowKind{CommitRow}},
 	{name: "cleanup", group: "Session", help: "clean worktrees"},
 	{name: "reload", group: "Session", help: "reload asanamux"},

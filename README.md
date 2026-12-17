@@ -97,6 +97,7 @@ and marks the next one to read.
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
+| `+` | expand the commit message shown below Hunk. Scroll with `j`/`k` or arrow keys, jump with `Home`/`End`, and press `Esc` to return |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
 | `w` | wait for feedback, cancel the wait, or acknowledge a reply |
 | `d` | dismiss the ticket's draft badge |
@@ -111,14 +112,18 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
+During review, Hunk shows the subject. The description appears below the diff
+and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
+for commits without a body. Press `+` in the sidebar to read the full message.
+
 In **Extra context**, use the arrow keys to edit text across wrapped and pasted
 lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
 
 Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
-`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `feedback`, `dismiss`,
+`review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `ticket`, `top`, `bottom`, `filter`, or `feedback` existed stays yours, and
+action before `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
