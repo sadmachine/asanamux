@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/steps"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
@@ -47,8 +48,21 @@ func (m *Model) stepView(ticketID, key string) (workflow.StepView, config.Step, 
 func (m *Model) nextStep(r Row) tea.Cmd {
 	ticketID := r.TicketID
 	if r.Kind == StepRow {
-		if sv, _, ok := m.stepView(ticketID, r.StepKey); ok && (sv.Status == workflow.Available || sv.Status == workflow.Failed) {
-			return m.runStep(ticketID, r.StepKey)
+		if sv, _, ok := m.stepView(ticketID, r.StepKey); ok {
+			if sv.Type == config.StepMR {
+				return m.runStep(ticketID, sv.Key)
+			}
+			if sv.CanRepeat {
+				m.openDialog(&repeatDialog{ticketID, sv.Key, sv.FollowUp})
+				return nil
+			}
+			if sv.FollowUp {
+				m.status = "finish earlier steps before drafting a follow-up"
+				return nil
+			}
+			if sv.Status == workflow.Available || sv.Status == workflow.Failed {
+				return m.runStep(ticketID, r.StepKey)
+			}
 		}
 	}
 	for _, s := range m.views[ticketID].Steps {
@@ -57,6 +71,11 @@ func (m *Model) nextStep(r Row) tea.Cmd {
 		}
 		return m.runStep(ticketID, s.Key)
 	}
+	for _, s := range m.views[ticketID].Steps {
+		if !s.Hidden && s.Blocked != "" {
+			return m.runStep(ticketID, s.Key)
+		}
+	}
 	m.status = "no step is ready"
 	return nil
 }
@@ -64,7 +83,7 @@ func (m *Model) nextStep(r Row) tea.Cmd {
 // runStep starts a step; chat steps are marked by hand and mr steps ask for
 // a target first.
 func (m *Model) runStep(ticketID, key string) tea.Cmd {
-	_, cfg, ok := m.stepView(ticketID, key)
+	sv, cfg, ok := m.stepView(ticketID, key)
 	if !ok {
 		return nil
 	}
@@ -76,17 +95,34 @@ func (m *Model) runStep(ticketID, key string) tea.Cmd {
 		m.openReview(ticketID)
 		return nil
 	case config.StepMR:
-		m.openMRDialog(ticketID, cfg)
+		switch {
+		case sv.Blocked != "":
+			m.openMRBlocker(ticketID, sv.Blocked)
+		case sv.Status == workflow.Running:
+			m.openDialog(&mrBlocker{reason: "Already tracking this branch. Pushing more commits updates the open request."})
+		case sv.Status == workflow.Skipped:
+			m.openDialog(&mrBlocker{reason: "Step skipped. Use " + m.keys("mark") + " to clear the override."})
+		case sv.Status == workflow.Done && !m.ticket(ticketID).Steps[key].Closed:
+			m.openDialog(&mrBlocker{reason: "Step marked done. Check existing requests before clearing the override."})
+		case len(m.repos[ticketID]) == 0:
+			m.openDialog(&mrBlocker{reason: "No commits ahead of the base. Commit changes first."})
+		default:
+			m.openMRDialog(ticketID, cfg)
+		}
 		return nil
 	}
-	return m.startStep(ticketID, key, "")
+	return m.startStep(ticketID, key, "", false)
 }
 
-func (m *Model) startStep(ticketID, key, target string) tea.Cmd {
+func (m *Model) startStep(ticketID, key, target string, repeat bool) tea.Cmd {
 	m.status = "starting " + key + "…"
 	r := m.stepRunner()
+	start := r.Start
+	if repeat {
+		start = r.Repeat
+	}
 	return func() tea.Msg {
-		pane, err := r.Start(context.Background(), ticketID, key, target)
+		pane, err := start(context.Background(), ticketID, key, target)
 		return stepStartedMsg{ticketID, pane, err}
 	}
 }
@@ -188,7 +224,11 @@ func (m *Model) setStepStatus(ticketID, key, status string) bool {
 		if t.Steps == nil {
 			t.Steps = map[string]state.StepState{}
 		}
-		t.Steps[key] = state.StepState{Status: status}
+		step := state.StepState{Status: status}
+		if sv, _, ok := m.stepView(ticketID, key); ok && sv.Type == config.StepDraft && status == state.StatusDone {
+			step.Tips = gitfacts.Tips(m.repos[ticketID])
+		}
+		t.Steps[key] = step
 		return nil
 	})
 	if m.fail(err) {
@@ -282,4 +322,36 @@ func (d *markDialog) title() string { return "Mark " + d.key }
 func (d *markDialog) render(width, height int, sym symbolSet) string {
 	now := "Now " + d.status + "."
 	return muted.Render(now) + "\n\n" + keyHints(sym, "d", "done", "s", "skip", "c", "let asanamux decide", "esc", "cancel")
+}
+
+type repeatDialog struct {
+	ticketID, key string
+	followUp      bool
+}
+
+func (d *repeatDialog) title() string { return "Repeat " + d.key }
+func (d *repeatDialog) render(width, height int, sym symbolSet) string {
+	if d.followUp {
+		return "New commits since the last comment. Draft a follow-up?\n\n" + keyHints(sym, "enter", "draft", "s", "skip this time", "esc", "cancel")
+	}
+	return "Run " + d.key + " again? Later steps keep their progress.\n\n" + keyHints(sym, "enter", "run again", "esc", "cancel")
+}
+func (d *repeatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
+	switch msg.String() {
+	case "s":
+		if d.followUp {
+			m.closeDialog()
+			if sv, _, ok := m.stepView(d.ticketID, d.key); ok && sv.FollowUp {
+				m.setStepStatus(d.ticketID, d.key, state.StatusDone)
+			}
+		}
+	case "esc", "n":
+		m.closeDialog()
+	case "enter", "y":
+		m.closeDialog()
+		if sv, _, ok := m.stepView(d.ticketID, d.key); ok && sv.CanRepeat {
+			return m.startStep(d.ticketID, d.key, "", true)
+		}
+	}
+	return nil
 }

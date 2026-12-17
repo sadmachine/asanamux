@@ -117,7 +117,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
 | `T` | toggle the highlighted ticket’s own reader beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
-| `n` | run the selected step when it is ready, else the ticket's next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
+| `n` | run the selected step, inspect a blocked MR, or confirm a repeat of a completed step. On the ticket row, run the next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
@@ -195,6 +195,37 @@ Steps run only when you trigger them, unless `auto = true`. Review opens
 once the ticket has commits and reopens when new commits arrive; `mr`
 opens once every touched repo is pushed. Other steps open when the steps
 before them are done or skipped, or after the step named in `after`.
+
+### Repeat work and resolve blocked MRs
+
+After testing, commit fixes on the same branch. Review reopens for new
+commits. Manual agent steps such as `dev push` remember the branch tips
+they started with and become ready again once prerequisites pass. The
+first unfinished step remains the current stage. Existing comments and
+open MR links stay in place.
+
+Select a completed agent, command, draft, or check and press `n`, then
+`Enter`, to repeat it when prerequisites are met. This also works for
+older completions with no saved branch tips. Finish or dismiss an existing
+comment draft before drafting another.
+
+A `?` beside a completed ticket comment suggests an optional follow-up
+after new commits. Once earlier steps finish, press `n` on the comment,
+then `Enter` to draft or `s` to skip this round. The next change brings
+the suggestion back. A suggestion never blocks the MR.
+
+The MR row shows the unpushed count. Press `n` there for details. Press
+`r` to review outstanding commits. Once every outgoing commit is marked
+reviewed, `y` pushes the confirmed commits to the ticket branch on
+`origin`. This updates open requests. Run `dev push` separately to merge
+into dev. Asanamux checks every repo before pushing and never force-pushes.
+If a later push fails, earlier repos may already be updated.
+
+Press `n` again to choose a target for a new MR. After the provider confirms
+closure, you can use the same picker for a follow-up. Starting a follow-up
+replaces tracked links and resets checks that depend on the MR.
+
+### Tracking merge requests
 
 Print the merge request URL on the last line of `create` output. Every
 minute, asanamux matches those URLs against `pull_requests.commands`.

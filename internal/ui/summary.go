@@ -191,6 +191,8 @@ func (s *Summary) stepper(t *state.Ticket, v workflow.View, w int) string {
 func (s *Summary) stepNote(t *state.Ticket, sv workflow.StepView) string {
 	m := s.m
 	switch {
+	case sv.Blocked != "":
+		return sv.Blocked
 	case sv.Status == workflow.Running:
 		if at := t.Steps[sv.Key].Started; !at.IsZero() {
 			return "running · " + age(m.deps.Now().Sub(at))
@@ -198,6 +200,10 @@ func (s *Summary) stepNote(t *state.Ticket, sv workflow.StepView) string {
 		return "running"
 	case sv.Type == config.StepMR && sv.Status == workflow.Failed:
 		return m.keys("show") + " details"
+	case sv.FollowUp:
+		return "optional follow-up"
+	case sv.CanRepeat:
+		return "done · " + m.keys("next") + " repeat"
 	case sv.Detail != "":
 		return sv.Detail
 	case sv.Type == config.StepReview && sv.Status != workflow.Pending:
@@ -262,8 +268,8 @@ func (s *Summary) reposCard(t *state.Ticket) string {
 	fmt.Fprintf(&b, "Repos %s\n", muted.Render(fmt.Sprint(len(repos))))
 	b.WriteString(muted.Render(fmt.Sprintf("%-*s  %-7s  %-8s  %s", nameW, "repo", "commits", "unpushed", "change")))
 	for _, r := range repos {
-		unpushed := fmt.Sprintf("%-8d", r.Unpushed)
-		if r.Unpushed > 0 {
+		unpushed := fmt.Sprintf("%-8d", len(r.Unpushed))
+		if len(r.Unpushed) > 0 {
 			unpushed = warn.Render(unpushed)
 		}
 		fmt.Fprintf(&b, "\n%-*s  %-7d  %s  %s", nameW, r.Rel, len(r.Commits), unpushed, viewing.Render(m.repoLabel(t, r.Rel)))

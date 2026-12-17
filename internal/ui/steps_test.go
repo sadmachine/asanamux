@@ -212,3 +212,90 @@ func TestEnterShowsReadyStepAndNRunsIt(t *testing.T) {
 		t.Fatalf("n did not run lint: %v", ft.called("tmux respawn-pane"))
 	}
 }
+
+func TestBlockedMRSelectedBeforeOtherReadySteps(t *testing.T) {
+	m, _ := stepModel(t, nil)
+	p := &m.deps.Cfg.Profiles[0]
+	p.Steps = append(p.Steps, config.Step{Type: "mr", Targets: []string{"main"}})
+	m.repos["42"] = []gitfacts.Repo{{Rel: ".", Commits: []gitfacts.Commit{{SHA: "a"}}, Unpushed: []string{"a"}}}
+	for _, reviewed := range []bool{false, true} {
+		if reviewed {
+			m.ticket("42").Reviewed = []string{"a"}
+		}
+		m.evaluate()
+		selectRow(t, m, StepRow, "mr")
+		press(m, "n")
+		if m.dialog == nil {
+			t.Fatal("no blocker dialog")
+		}
+		body := m.dialog.render(80, 20, m.sym)
+		if !strings.Contains(body, "1 unpushed commit") || strings.Contains(body, "Push") != reviewed {
+			t.Fatal(body)
+		}
+		_, cmd := m.Update(tea.KeyPressMsg{Code: 'y', Text: "y"})
+		if (cmd != nil) != reviewed {
+			t.Fatalf("push authorized with reviewed=%v", reviewed)
+		}
+		if !reviewed {
+			press(m, "esc")
+		}
+	}
+}
+
+func TestRepeatStepKeepsLaterProgress(t *testing.T) {
+	m, ft := stepModel(t, map[string]state.StepState{"fix": {Status: "done"}, "lint": {Status: "done"}, "mr": {Status: "running", Links: map[string]string{".": "url"}}})
+	selectRow(t, m, StepRow, "lint")
+	press(m, "n")
+	if _, ok := m.dialog.(*repeatDialog); !ok {
+		t.Fatalf("dialog %T", m.dialog)
+	}
+	press(m, "esc")
+	if len(ft.called("tmux respawn-pane")) != 0 {
+		t.Fatal("cancel ran command")
+	}
+	press(m, "n")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("no repeat")
+	}
+	m.Update(cmd())
+	st, _ := m.deps.Store.Load()
+	got := st.Ticket("42").Steps
+	if got["lint"].Status != "running" || got["mr"].Links["."] != "url" {
+		t.Fatal(got)
+	}
+}
+
+func TestOptionalCommentFollowsBranchWithoutBlockingMR(t *testing.T) {
+	m, _ := stepModel(t, map[string]state.StepState{"comment": {Status: "done", Tips: map[string]string{".": "a"}}})
+	m.deps.Cfg.Profiles[0].Steps = []config.Step{{Type: "draft", Name: "comment"}, {Type: "mr", Targets: []string{"main"}}}
+	change := func(sha string) {
+		m.repos["42"] = []gitfacts.Repo{{Rel: ".", Commits: []gitfacts.Commit{{SHA: sha}}}}
+		m.evaluate()
+		selectRow(t, m, StepRow, "comment")
+	}
+	change("a")
+	if m.views["42"].Steps[0].FollowUp {
+		t.Fatal("unchanged branch")
+	}
+	change("b")
+	v := m.views["42"]
+	glyph, _, _ := m.stepLook(m.ticket("42"), v.Steps[0])
+	if !strings.Contains(glyph, "?") || v.Stage != "mr" || !v.Steps[0].CanRepeat {
+		t.Fatal(v, glyph)
+	}
+	press(m, "n")
+	press(m, "s")
+	if m.views["42"].Steps[0].FollowUp || m.dialog != nil {
+		t.Fatal("skip did not dismiss suggestion")
+	}
+	change("c")
+	if !m.views["42"].Steps[0].FollowUp {
+		t.Fatal("skip suppressed future changes")
+	}
+	press(m, "n")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatal("follow-up did not start")
+	}
+}
