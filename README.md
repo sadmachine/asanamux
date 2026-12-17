@@ -168,7 +168,11 @@ before them are done or skipped, or after the step named in `after`.
 
 Print the merge request URL on the last line of `create` output. Every
 minute, asanamux matches those URLs against `pull_requests.commands`.
-Open, draft, and missing requests keep the step running.
+Open, draft, and missing requests keep the step running. The sidebar spins
+while a provider reports pending CI or mergeability checks. Otherwise it
+shows a clock while waiting for merge. Failed checks and merge conflicts
+move the ticket to Needs You. Polling continues, so a successful rerun or
+resolved conflict clears the failure on refresh.
 
 On a failed `mr` row, press `enter` for the target, failure details by
 repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for

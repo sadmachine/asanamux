@@ -13,35 +13,35 @@ import (
 // symbolSet holds the sidebar and dialog glyphs for one font level. Every
 // glyph is one cell wide, so the tree lines up in every set.
 type symbolSet struct {
-	pending, ready, done string // step markers; open and done also mark checkboxes
-	skipped, failed      string
-	open                 string // an unchecked box
-	next                 string // the commit to review next
-	spin                 []string
-	cursor               string // leads the selected dialog line
-	marker               string // the selection bar at a sidebar row's left
-	draft                string // a ticket with a comment draft waiting
-	rule                 string // fills rules and group headers
-	branch, last, pipe   string // tree lines: a child, the last child, a line past a child
-	full, empty          string // the cells of a pipeline bar
-	enter                string // names the enter key in hints
-	border               lipgloss.Border
-	states               map[string]string // chat markers by agent state, plus unknown and stopped
+	pending, ready, done     string // step markers; open and done also mark checkboxes
+	skipped, failed, waiting string
+	open                     string // an unchecked box
+	next                     string // the commit to review next
+	spin                     []string
+	cursor                   string // leads the selected dialog line
+	marker                   string // the selection bar at a sidebar row's left
+	draft                    string // a ticket with a comment draft waiting
+	rule                     string // fills rules and group headers
+	branch, last, pipe       string // tree lines: a child, the last child, a line past a child
+	full, empty              string // the cells of a pipeline bar
+	enter                    string // names the enter key in hints
+	border                   lipgloss.Border
+	states                   map[string]string // chat markers by agent state, plus unknown and stopped
 }
 
 // Each set only sets what it changes: nerd falls back to unicode, unicode to
 // ascii, which defines everything. The sets follow asanamate's.
 var (
-	asciiSymbols = symbolSet{pending: "o", ready: ">", done: "x", skipped: "-", failed: "!", open: "o", next: "*",
+	asciiSymbols = symbolSet{waiting: ":", pending: "o", ready: ">", done: "x", skipped: "-", failed: "!", open: "o", next: "*",
 		spin: []string{"|", "/", "-", "\\"}, cursor: ">", marker: ">", draft: "*", rule: "-",
 		branch: "|-", last: "`-", pipe: "|", full: "#", empty: ".", enter: "enter", border: lipgloss.ASCIIBorder(),
 		states: map[string]string{"waiting": "!", "working": "~", "completed": "+", "idle": "o", "unknown": "?", "stopped": "."}}
-	unicodeSymbols = asciiSymbols.with(symbolSet{pending: "○", ready: "▶", done: "✓", skipped: "–", failed: "✖", open: "□", next: "◆",
+	unicodeSymbols = asciiSymbols.with(symbolSet{waiting: "◷", pending: "○", ready: "▶", done: "✓", skipped: "–", failed: "✖", open: "□", next: "◆",
 		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, cursor: "▶", marker: "▌", draft: "✎", rule: "─",
 		branch: "├─", last: "└─", pipe: "│", full: "▰", empty: "▱", enter: "↵", border: lipgloss.RoundedBorder(),
 		states: map[string]string{"waiting": "⚠", "working": "◐", "completed": "●", "idle": "○", "unknown": "?", "stopped": "◌"}})
 	// Nerd Font (Font Awesome) glyphs; needs a Nerd Font.
-	nerdSymbols = unicodeSymbols.with(symbolSet{pending: "", ready: "", done: "", skipped: "", failed: "",
+	nerdSymbols = unicodeSymbols.with(symbolSet{waiting: "", pending: "", ready: "", done: "", skipped: "", failed: "",
 		open: "", next: "", draft: "",
 		states: map[string]string{"waiting": "", "completed": "", "idle": "", "unknown": "", "stopped": ""}})
 )
@@ -56,6 +56,7 @@ var symbolSets = map[string]symbolSet{
 func (s symbolSet) with(o symbolSet) symbolSet {
 	s.pending, s.ready, s.done = cmp.Or(o.pending, s.pending), cmp.Or(o.ready, s.ready), cmp.Or(o.done, s.done)
 	s.skipped, s.failed = cmp.Or(o.skipped, s.skipped), cmp.Or(o.failed, s.failed)
+	s.waiting = cmp.Or(o.waiting, s.waiting)
 	s.open, s.next = cmp.Or(o.open, s.open), cmp.Or(o.next, s.next)
 	if o.spin != nil {
 		s.spin = o.spin

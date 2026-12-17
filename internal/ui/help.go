@@ -112,6 +112,7 @@ func (d *helpDialog) title() string { return d.heading }
 func legend(sym symbolSet) helpGroup {
 	return helpGroup{name: "Legend", lines: [][3]string{
 		{warn.Render(sym.states["waiting"]), "needs you"}, {working.Render(sym.spinner(2)), "working"},
+		{working.Render(sym.waiting), "waiting on check or merge"},
 		{accent.Render(sym.ready), "ready to run"}, {muted.Render(sym.pending), "waiting on steps"},
 		{errStyle.Render(sym.failed), "failed"}, {okStyle.Render(sym.done), "done"},
 	}}

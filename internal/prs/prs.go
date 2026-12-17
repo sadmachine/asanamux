@@ -36,12 +36,14 @@ type TicketRef struct {
 
 // PR is a pull or merge request.
 type PR struct {
-	TicketGID string `json:"ticket_gid"`
-	URL       string `json:"url"`
-	Title     string `json:"title"`
-	State     string `json:"state"`
-	Repo      string `json:"repo"`
-	Branch    string `json:"branch"`
+	TicketGID   string `json:"ticket_gid"`
+	URL         string `json:"url"`
+	Title       string `json:"title"`
+	State       string `json:"state"`
+	Checks      string `json:"checks,omitempty"`
+	MergeStatus string `json:"merge_status,omitempty"`
+	Repo        string `json:"repo"`
+	Branch      string `json:"branch"`
 }
 
 var states = map[string]bool{"open": true, "draft": true, "merged": true, "closed": true}
@@ -92,16 +94,52 @@ func Lookup(ctx context.Context, run cmdrun.Runner, commands [][]string, tickets
 	return out, errors.Join(errs...)
 }
 
+func linked(list []PR, ticketID, link string) (PR, bool) {
+	for _, pr := range list {
+		if pr.TicketGID == ticketID && link != "" && pr.URL == link {
+			return pr, true
+		}
+	}
+	return PR{}, false
+}
+
+// Activity summarizes host work independently of the MR creation step.
+type Activity int
+
+const (
+	Waiting Activity = iota
+	Checking
+	ChecksFailed
+	Conflict
+)
+
+// LinkedActivity gives failures priority over pending work across repos.
+func LinkedActivity(list []PR, ticketID string, links map[string]string) Activity {
+	result := Waiting
+	for _, link := range links {
+		pr, ok := linked(list, ticketID, link)
+		if !ok || pr.State == "closed" || pr.State == "merged" {
+			continue
+		}
+		switch {
+		case pr.MergeStatus == "conflict":
+			return Conflict
+		case pr.Checks == "failing":
+			result = ChecksFailed
+		case pr.MergeStatus == "checking" || pr.Checks == "pending":
+			result = max(result, Checking)
+		}
+	}
+	return result
+}
+
 // AllClosed matches only requests created for this ticket. Missing results
 // cannot establish closure or reopen previously confirmed requests.
 func AllClosed(list []PR, ticketID string, links map[string]string, previouslyClosed bool) bool {
 	for _, link := range links {
 		closed := previouslyClosed
-		for _, pr := range list {
-			if pr.TicketGID == ticketID && link != "" && pr.URL == link {
-				closed = pr.State == "closed" || pr.State == "merged"
-				break
-			}
+		if pr, ok := linked(list, ticketID, link); ok {
+			closed = pr.State == "closed" || pr.State == "merged"
 		}
 		if !closed {
 			return false
