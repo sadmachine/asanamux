@@ -52,7 +52,7 @@ func setup(t *testing.T, chats ...state.Chat) *env {
 					if p.Dead {
 						dead = "1"
 					}
-					b.WriteString(id + "\t" + dead + "\t0\tasanamux-park\t\n")
+					b.WriteString(id + "\t" + dead + "\t0\tasanamux-park\t\t80x24\t@1\t\t\t\n")
 				}
 				return cmdrun.Result{Stdout: b.String()}, nil
 			case "new-window", "new-session":
@@ -385,6 +385,71 @@ func TestMRPartialFailureRetriesOnlyFailed(t *testing.T) {
 	}
 	if n != 1 {
 		t.Fatalf("site MR created %d times", n)
+	}
+}
+
+func TestMRPushRecovery(t *testing.T) {
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("LC_ALL", "C")
+	for _, mode := range []string{"behind", "diverged", "conflict", "dirty", "wrong branch", "retry limit"} {
+		t.Run(mode, func(t *testing.T) {
+			e := setup(t)
+			e.r.Run = cmdrun.Exec{}
+			dir := e.wt
+			gittest.CloneAt(t, dir)
+			git := func(args ...string) string { return gittest.Git(t, dir, args...) }
+			git("config", "user.name", "Test")
+			git("config", "user.email", "test@example.com")
+			git("checkout", "-qb", "fix/42")
+			gittest.Commit(t, dir, "remote")
+			remote := strings.TrimSpace(git("rev-parse", "HEAD"))
+			git("push", "-q", "origin", "fix/42")
+			git("reset", "--hard", "HEAD~1")
+			switch mode {
+			case "diverged":
+				gittest.Commit(t, dir, "local")
+			case "conflict", "dirty":
+				if err := os.WriteFile(filepath.Join(dir, "remote.txt"), []byte("local"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				if mode == "conflict" {
+					git("add", ".")
+					git("commit", "-qm", "local")
+				}
+			case "wrong branch":
+				git("checkout", "-qb", "other")
+			}
+			head, status := strings.TrimSpace(git("rev-parse", "HEAD")), git("status", "--porcelain")
+			tk := mrTicket(e)
+			tk.repos = []gitfacts.Repo{{Path: dir, Rel: "."}}
+			step := mrStep
+			step.Create = []string{"sh", "-c", `git push origin HEAD:fix/42 && echo https://gitlab/mr/1`}
+			if mode == "retry limit" {
+				step.Create = []string{"sh", "-c", `echo attempt >> .git/attempts
+echo '! [rejected] HEAD -> fix/42 (fetch first)' >&2
+exit 1`}
+			}
+			err := e.r.mr(context.Background(), tk, step, "next")
+			if mode == "retry limit" {
+				attempts, readErr := os.ReadFile(filepath.Join(dir, ".git", "attempts"))
+				if err == nil || readErr != nil || string(attempts) != "attempt\nattempt\n" {
+					t.Fatalf("attempts %q, read error %v, MR error %v", attempts, readErr, err)
+				}
+				return
+			}
+			if mode == "behind" || mode == "diverged" {
+				if err != nil || e.step(t, "mr").Links["."] != "https://gitlab/mr/1" {
+					t.Fatalf("MR failed: %v", err)
+				}
+				for _, commit := range []string{head, remote} {
+					git("merge-base", "--is-ancestor", commit, "origin/fix/42")
+				}
+			} else if err == nil || !strings.Contains(e.step(t, "mr").MROutput, "Automatic recovery") ||
+				strings.TrimSpace(git("rev-parse", "HEAD")) != head || git("status", "--porcelain") != status {
+				t.Fatalf("unsafe recovery: %+v", e.step(t, "mr"))
+			}
+		})
 	}
 }
 

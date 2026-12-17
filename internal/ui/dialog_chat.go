@@ -211,8 +211,8 @@ func segments(choices []string, on int) string {
 	return strings.Join(out, "")
 }
 
-func (d *chatDialog) render(width int, sym symbolSet) string {
-	var b strings.Builder
+func (d *chatDialog) render(width, height int, sym symbolSet) string {
+	var fields []string
 	focus := d.fields()[d.focus]
 	labelW := 15
 	valueW := max(10, width-labelW-2)
@@ -221,17 +221,15 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 		if id == focus {
 			mark, style = accent.Render(sym.marker), accent
 		}
-		rows := strings.Split(value, "\n")
-		b.WriteString(mark + style.Render(pad(truncate(label, labelW-1), labelW)) + rows[0] + "\n")
-		for _, r := range rows[1:] {
-			b.WriteString(strings.Repeat(" ", labelW+1) + r + "\n")
+		prefix := mark + style.Render(pad(truncate(label, labelW-1), labelW))
+		align := lipgloss.Top
+		if id == "extra" {
+			align = lipgloss.Center
 		}
+		fields = append(fields, lipgloss.JoinHorizontal(align, prefix, value))
 	}
-	help := func(text string) {
-		b.WriteString(muted.Render(lipgloss.NewStyle().PaddingLeft(labelW+1).Width(width).Render(text)) + "\n")
-	}
-	line("kind", "Kind", segments(d.kinds, d.kind))
-	help(d.kindHelp())
+	help := lipgloss.NewStyle().Width(width - labelW - 1).Render(d.kindHelp())
+	line("kind", "Kind", segments(d.kinds, d.kind)+"\n"+muted.Render(help))
 	provider := muted.Render("none configured")
 	if len(d.providers) > 0 {
 		provider = segments(d.providers, d.provider)
@@ -262,19 +260,25 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 		}
 		line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 	}
-	b.WriteString(border.Render(strings.Repeat(sym.rule, width)) + "\n")
-	b.WriteString(muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n")
 	hints := keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
 	if focus == "extra" {
 		hints = keyHints(sym, "enter", "start", "tab", "next field", "shift+tab", "previous", "←↑↓→", "move", "esc", "cancel")
 	}
-	b.WriteString(hints)
-	return b.String()
+	footer := border.Render(strings.Repeat(sym.rule, width)) + "\n" +
+		muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n" + hints
+
+	// Measure with the frame's wrapping so long labels and hints count too.
+	spaced := strings.Join(fields, "\n\n") + "\n" + footer
+	if lipgloss.Height(lipgloss.NewStyle().Width(width).Render(spaced)) <= height {
+		return spaced
+	}
+	return strings.Join(fields, "\n") + "\n" + footer
 }
 
 type chatStartedMsg struct {
-	chat state.Chat
-	err  error
+	ticketID string
+	chat     state.Chat
+	err      error
 }
 
 func (m *Model) starter() chat.Starter {
@@ -308,7 +312,7 @@ func (m *Model) startChat(r chat.StartRequest) tea.Cmd {
 	s := m.starter()
 	return func() tea.Msg {
 		c, err := s.Start(bgctx(), r)
-		return chatStartedMsg{c, err}
+		return chatStartedMsg{r.TicketID, c, err}
 	}
 }
 
@@ -317,7 +321,7 @@ func (m *Model) resumeChat(ticketID, chatID string) tea.Cmd {
 	s := m.starter()
 	return func() tea.Msg {
 		c, err := s.Resume(bgctx(), ticketID, chatID)
-		return chatStartedMsg{c, err}
+		return chatStartedMsg{ticketID, c, err}
 	}
 }
 
@@ -328,6 +332,6 @@ func (m *Model) chatStarted(msg chatStartedMsg) tea.Cmd {
 	}
 	m.status = ""
 	m.panes[msg.chat.Pane] = paneAlive
-	m.showFocused(msg.chat.Pane)
+	m.startedPane(msg.ticketID, msg.chat.Pane)
 	return m.refresh()
 }

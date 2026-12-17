@@ -363,11 +363,20 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, time.Minute)
-		res, err := r.Run.Run(cctx, cmdrun.Cmd{
+		create := cmdrun.Cmd{
 			Argv: cmdrun.Expand(s.Create, cmdrun.Vars{"id": tk.t.ID, "branch": tk.t.Branch, "target": target, "repo": repo.Path}),
 			Dir:  repo.Path,
 			Env:  StepEnv(tk.t, tk.repos, tk.labels, map[string]string{"ASANAMUX_TARGET": target}),
-		})
+		}
+		res, err := r.Run.Run(cctx, create)
+		if err == nil && res.ExitCode != 0 && rejectedPush(res, tk.t.Branch) {
+			if cause := r.syncMRBranch(cctx, repo.Path, tk.t.Branch); cause != nil {
+				err = fmt.Errorf("Automatic recovery stopped: %w", cause)
+			} else {
+				res, err = r.Run.Run(cctx, create)
+				res.Stderr += "\nAutomatic recovery integrated the remote branch and retried MR creation once."
+			}
+		}
 		cancel()
 		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
 		link := strings.TrimSpace(lines[len(lines)-1])
@@ -387,7 +396,7 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 				report += "\nstderr:\n" + stderr
 			}
 			// Git prints the destination before the rejection.
-			summary := reason
+			summary, _, _ := strings.Cut(reason, "\n")
 			if res.ExitCode != 0 && err == nil {
 				for line := range strings.SplitSeq(cmp.Or(stderr, stdout), "\n") {
 					line = strings.TrimSpace(line)

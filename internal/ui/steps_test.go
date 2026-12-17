@@ -67,7 +67,7 @@ func devPushModel(t *testing.T) (*Model, *fakeTmux, *cmdrun.Fake) {
 	m.evaluate()
 	selectRow(t, m, StepRow, "dev push")
 	press(m, "n")
-	if m.dialog == nil || !strings.Contains(m.dialog.render(80, m.sym), "Mark fix done and start dev push?") {
+	if m.dialog == nil || !strings.Contains(m.dialog.render(80, m.height-2, m.sym), "Mark fix done and start dev push?") {
 		t.Fatalf("missing confirmation: %v", m.dialog)
 	}
 	return m, ft, run

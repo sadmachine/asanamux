@@ -63,7 +63,7 @@ func (d *mrDialog) title() string {
 	return "Open merge requests · " + strings.TrimPrefix(shortID(d.ticketID), "·")
 }
 
-func (d *mrDialog) render(width int, sym symbolSet) string {
+func (d *mrDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString("  Target branch\n")
 	for i, t := range d.targets {
@@ -111,6 +111,8 @@ func (m *Model) openMRFailure(t *state.Ticket, cfg config.Step) {
 func mrAdvice(output string) string {
 	msg := strings.ToLower(output)
 	switch {
+	case strings.Contains(msg, "automatic recovery stopped"):
+		return "Review the recovery error below. Resolve it before retrying."
 	case strings.Contains(msg, "non-fast-forward"), strings.Contains(msg, "fetch first"):
 		return "Fetch the remote branch and reconcile divergent commits before pushing again."
 	case strings.Contains(msg, "403 forbidden"), strings.Contains(msg, "401 unauthorized"), strings.Contains(msg, "permission denied"), strings.Contains(msg, "authentication failed"):
@@ -149,7 +151,7 @@ func (d *mrFailure) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *mrFailure) render(width int, sym symbolSet) string {
+func (d *mrFailure) render(width, height int, sym symbolSet) string {
 	style := lipgloss.NewStyle().Width(width)
 	lines := strings.Split(style.Render(d.body), "\n")
 	footer := style.Render(keyHints(sym, "↑↓", "scroll", "end", "last line", d.m.firstKey("next"), "choose target", "esc", "close"))

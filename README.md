@@ -90,20 +90,34 @@ tree; each chat sits under the step named after its kind, other chats
 follow under `chats`, and an open review lists each commit with its repo name
 and marks the next one to read.
 
+Switching tickets parks the current work pane and all splits in the sidebar
+window, including manual tmux splits, ticket readers, and draft editors.
+Return to restore the ticket’s work pane, split positions, sizes, and
+sidebar width. If splits were added or closed while parked, the remaining
+splits open side by side with the commit description below the work pane.
+Manually closed splits stay closed. Pane links survive sidebar reloads
+for the life of the tmux server.
+
+If no saved work pane is available, the sidebar shows the chat needing
+attention, then the newest live chat, or the ticket summary. Browsing
+keeps focus in the sidebar and never starts or resumes a chat.
+
 | Key | Action |
 | --- | --- |
-| `↑`/`↓`, `j`/`k` | move |
+| `↑`/`↓`, `j`/`k` | move one row |
+| `{` / `}` | jump to the previous or next visible ticket from any row |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
-| `T` | toggle the ticket reader beside the work pane. It follows the highlighted ticket with `asanamate read <id>` (requires a numeric Asana ID) |
+| `T` | toggle the highlighted ticket’s own reader beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the selected step when it is ready, else the ticket's next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | review: open the first unreviewed commit |
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
+| `+` | expand the commit message shown below Hunk. Scroll with `j`/`k` or arrow keys, jump with `Home`/`End`, and press `Esc` to return |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
 | `w` | wait for feedback, cancel the wait, or acknowledge a reply |
 | `d` | dismiss the ticket's draft badge |
@@ -118,14 +132,18 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
+During review, Hunk shows the subject. The description appears below the diff
+and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
+for commits without a body. Press `+` in the sidebar to read the full message.
+
 In **Extra context**, use the arrow keys to edit text across wrapped and pasted
 lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
 
-Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
-`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `feedback`, `dismiss`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
+`review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `ticket`, `top`, `bottom`, `filter`, or `feedback` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
@@ -180,6 +198,14 @@ while a provider reports pending CI or mergeability checks. Otherwise it
 shows a clock while waiting for merge. Failed checks and merge conflicts
 move the ticket to Needs You. Polling continues, so a successful rerun or
 resolved conflict clears the failure on refresh.
+
+When Git rejects a ticket branch push with `non-fast-forward` or
+`fetch first`, asanamux fetches that branch from `origin`. It fast-forwards
+or creates a clean merge commit, then reruns `create` once. It never
+force-pushes. Keep custom commands safe to retry after a rejected push.
+Recovery requires a clean checkout of the ticket branch, a single remote
+named `origin` with matching fetch and push URLs, and Git 2.38+ for
+`merge-tree --write-tree`. Conflicts stop recovery before the merge.
 
 On a failed `mr` row, press `enter` for the target, failure details by
 repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for

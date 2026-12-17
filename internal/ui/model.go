@@ -45,24 +45,27 @@ func (d Deps) profile(t state.Ticket) config.Profile {
 
 // Model is the sidebar's Bubble Tea model.
 type Model struct {
-	deps     Deps
-	sym      symbolSet
-	st       state.State
-	views    map[string]workflow.View
-	repos    map[string][]gitfacts.Repo
-	agents   map[string]agentsrc.Row
-	prs      []prs.PR
-	panes    map[string]tmux.PaneInfo
-	rows     []Row
-	cursor   int
-	offset   int // first visible line above Waiting
-	expanded map[string]bool
-	filter   string            // shows only tickets whose title or ID holds it
-	shown    string            // pane in the work slot
-	reader   tmux.WindowPane   // excludes saved draft editors
-	summary  map[string]string // ticket ID -> parked summary pane
-	hunk     map[string]hunkPane
-	status   string // what the last action said
+	deps        Deps
+	sym         symbolSet
+	st          state.State
+	views       map[string]workflow.View
+	repos       map[string][]gitfacts.Repo
+	agents      map[string]agentsrc.Row
+	prs         []prs.PR
+	panes       map[string]tmux.PaneInfo
+	rows        []Row
+	cursor      int
+	offset      int // first visible line above Waiting
+	expanded    map[string]bool
+	filter      string          // shows only tickets whose title or ID holds it
+	active      string          // ticket owning the visible panes
+	shown       string          // pane in the work slot
+	reader      tmux.WindowPane // excludes saved draft editors
+	description tmux.WindowPane
+	previewSize string
+	summary     map[string]string // ticket ID -> parked summary pane
+	hunk        map[string]hunkPane
+	status      string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
 	refreshErr    string
@@ -100,11 +103,6 @@ func bgctx() context.Context { return context.Background() }
 
 type tickMsg struct{ gen int }
 
-type workPaneMsg struct {
-	pane   string
-	reader tmux.WindowPane
-}
-
 type spinMsg struct{}
 
 // spinEvery is how often working glyphs move.
@@ -119,22 +117,9 @@ func New(d Deps) *Model {
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40, selBg: selDark}
 }
 
-// Init finds the work pane and starts refreshing.
+// Init starts the refresh loop. The first snapshot identifies the visible panes.
 func (m *Model) Init() tea.Cmd {
-	d := m.deps
-	findWork := func() tea.Msg {
-		panes, _ := d.Tmux.WindowPanes(context.Background(), d.SidebarPane)
-		var work workPaneMsg
-		for _, p := range panes {
-			if p.ReaderTicket != "" {
-				work.reader = p
-			} else if p.ID != d.SidebarPane && work.pane == "" {
-				work.pane = p.ID
-			}
-		}
-		return work
-	}
-	return tea.Batch(findWork, m.refresh(), tea.RequestBackgroundColor)
+	return tea.Batch(m.refresh(), tea.RequestBackgroundColor)
 }
 
 // refresh reads a snapshot in the background; while one runs, it queues
@@ -159,6 +144,7 @@ func (m *Model) apply(s snapshotMsg) {
 	m.st, m.repos, m.agents, m.prs = s.state, s.repos, s.agents, s.prs
 	if s.panes != nil {
 		m.panes = s.panes
+		m.syncDescription()
 	}
 	m.refreshErr = ""
 	if len(s.errs) > 0 {
@@ -240,8 +226,19 @@ func (m *Model) move(delta int) {
 		}
 		return
 	}
+	m.moveTo(delta, selectable)
+}
+
+func (m *Model) moveTicket(delta int) {
+	current, _ := m.selected()
+	m.moveTo(delta, func(r Row) bool {
+		return r.Kind == TicketRow && r.TicketID != current.TicketID
+	})
+}
+
+func (m *Model) moveTo(delta int, match func(Row) bool) {
 	for i := m.cursor + delta; i >= 0 && i < len(m.rows); i += delta {
-		if ok(i) {
+		if match(m.rows[i]) {
 			m.cursor = i
 			return
 		}
@@ -251,13 +248,10 @@ func (m *Model) move(delta int) {
 // Update handles keys, refresh results, and the refresh timer, then brings
 // the tmux status line and pane titles up to date.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	before, _ := m.selected()
-	wasZoomed := m.zoomed
 	model, cmd := m.update(msg)
-	after, ok := m.selected()
-	_, startup := msg.(workPaneMsg)
-	if ok && !m.zoomed && (startup || wasZoomed || before.TicketID != after.TicketID) {
-		m.followTicket(after.TicketID)
+	after, _ := m.selected()
+	if !m.zoomed && after.TicketID != m.active {
+		m.switchTicket(after.TicketID)
 	}
 	m.syncChrome()
 	return model, cmd
@@ -267,11 +261,6 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-	case workPaneMsg:
-		m.reader = msg.reader
-		if msg.pane != "" {
-			m.shown = msg.pane
-		}
 	case tea.BackgroundColorMsg:
 		if !msg.IsDark() {
 			m.selBg = selLight
@@ -285,6 +274,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
+		if m.shown == "" && msg.panes != nil {
+			m.findWork()
+		}
 		poll := tea.Batch(m.pollSteps(msg.slow), m.animate())
 		if m.refreshAgain {
 			m.refreshAgain = false
@@ -393,6 +385,10 @@ func (m *Model) key(k string) tea.Cmd {
 	}
 	m.status = ""
 	switch m.action(k) {
+	case "prev_ticket":
+		m.moveTicket(-1)
+	case "next_ticket":
+		m.moveTicket(1)
 	case "top":
 		m.cursor = 0
 		m.move(0)
@@ -425,6 +421,8 @@ func (m *Model) key(k string) tea.Cmd {
 		if r, ok := m.selected(); ok {
 			m.openChatDialog(r.TicketID)
 		}
+	case "description":
+		m.expandDescription()
 	case "review", "reviewed", "next_commit", "prev_commit", "note":
 		return m.reviewKey(m.action(k))
 	case "next":
@@ -510,15 +508,6 @@ func (m *Model) syncReader() error {
 	return err
 }
 
-func (m *Model) followTicket(id string) {
-	if m.reader.ID == "" || m.reader.ReaderTicket == id {
-		return
-	}
-	if !m.fail(m.syncReader()) && m.reader.ID != "" {
-		m.fail(m.openTicket(id, false))
-	}
-}
-
 func (m *Model) openTicket(id string, comment bool) error {
 	bin, err := exec.LookPath("asanamate")
 	switch {
@@ -533,8 +522,11 @@ func (m *Model) openTicket(id string, comment bool) error {
 	}
 	spec := tmux.PaneSpec{Argv: append(argv, id)}
 	ctx, client := bgctx(), m.deps.Tmux
-	pane := m.reader.ID
-	if comment || pane == "" {
+	park := comment && id != m.active
+	var pane string
+	if park {
+		pane, err = client.NewParkedPane(ctx, spec)
+	} else {
 		if m.shown == "" {
 			return errors.New("Open a work pane with Enter first.")
 		}
@@ -542,14 +534,15 @@ func (m *Model) openTicket(id string, comment bool) error {
 		if err == nil && !comment {
 			m.fail(client.Focus(ctx, m.deps.SidebarPane))
 		}
-	} else {
-		err = client.Respawn(ctx, pane, spec)
 	}
 	if err != nil {
 		return err
 	}
 	title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
 	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title}}
+	if park {
+		opts = append(opts, owner(pane, "split/"+id), tmux.Option{Flags: "-p", Target: pane, Name: "remain-on-exit", Value: "off"})
+	}
 	if !comment {
 		m.reader = tmux.WindowPane{ID: pane, ReaderTicket: id}
 		opts = append(opts, tmux.Option{Flags: "-p", Target: pane, Name: tmux.ReaderOption, Value: id})
@@ -661,7 +654,11 @@ func (m *Model) summaryPane(id string) string {
 		home = t.Repo
 	}
 	ctx := context.Background()
-	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: home, Argv: []string{m.deps.Self, "summary", id}})
+	argv := []string{m.deps.Self, "summary"}
+	if id != "" {
+		argv = append(argv, id)
+	}
+	p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: home, Argv: argv})
 	if m.fail(err) {
 		return ""
 	}
@@ -673,10 +670,12 @@ func (m *Model) summaryPane(id string) string {
 
 // syncPanes reads pane liveness now: the last refresh may not have landed
 // yet (startup) or may be stale (a pane closed since).
-func (m *Model) syncPanes() {
-	if panes, err := m.deps.Tmux.Panes(context.Background()); err == nil {
+func (m *Model) syncPanes() error {
+	panes, err := m.deps.Tmux.Panes(bgctx())
+	if err == nil {
 		m.panes = panes
 	}
+	return err
 }
 
 // display swaps pane into the work slot, recreating the slot when its pane
@@ -686,9 +685,16 @@ func (m *Model) display(pane string) {
 	if pane == m.shown {
 		return
 	}
-	ctx := context.Background()
-	m.syncPanes()
+	if !m.fail(m.syncPanes()) {
+		m.swapWork(pane, m.active)
+	}
+}
+
+// swapWork uses the fresh pane snapshot from display or switchTicket.
+func (m *Model) swapWork(pane, ticket string) {
+	ctx := bgctx()
 	if _, ok := m.panes[m.shown]; !ok || m.shown == "" {
+		m.closeDescription()
 		slot, err := m.deps.Tmux.Split(ctx, m.deps.SidebarPane, m.deps.Cfg.Sidebar.Width, tmux.PaneSpec{Argv: []string{m.deps.Self, "summary"}})
 		if m.fail(err) {
 			return
@@ -700,8 +706,10 @@ func (m *Model) display(pane string) {
 	if m.fail(m.deps.Tmux.Swap(ctx, m.shown, pane)) {
 		return
 	}
+	m.closeDescription()
 	old := m.shown
 	m.shown = pane
+	m.rememberWork(ticket, pane)
 	if m.panes[old].Summary {
 		_ = m.deps.Tmux.Kill(ctx, old)
 	}
