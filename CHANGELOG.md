@@ -22,7 +22,7 @@ your choice.
 
 **Wait for feedback in asanamux.** Press `w` after asking for review.
 A new comment from someone else moves the ticket to **Needs you**. Press
-`T` to read it and `w` to acknowledge it.
+`T` to read it and `a` to acknowledge it.
 
 **Filter and jump through the asanamux sidebar.** Press `/` and type part
 of a ticket's title or ID to narrow the list; `enter` keeps the filter and
@@ -73,6 +73,10 @@ between tickets to update the reader, or press `T` again to close it.
 The shortcut requires `asanamate` on your `PATH`.
 
 ### Changed
+
+**Acknowledge a reply with `a` in asanamux.** `w` now only starts or
+cancels a feedback wait. On a ticket with a reply it points you to `a`
+instead of clearing the reply.
 
 **Running or marking a step acknowledges a feedback reply.** A ticket no
 longer stays under Needs you for a reply you already acted on, so a merge
