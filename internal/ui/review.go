@@ -120,7 +120,9 @@ func (m *Model) openReview(ticketID string) {
 			break
 		}
 	}
-	if !m.expanded[ticketID] {
+	if pick.Reviewed {
+		m.expanded[ticketID] = true
+	} else if !m.expanded[ticketID] {
 		delete(m.expanded, ticketID)
 	}
 	m.rebuild()
