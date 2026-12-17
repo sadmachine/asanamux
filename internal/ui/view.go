@@ -497,6 +497,9 @@ func (m *Model) renderChat(r Row) (string, string) {
 func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...string) string) {
 	if !m.alive(c.Pane) {
 		if m.resumable(c) {
+			if c.SessionID == "" {
+				return m.sym.states["stopped"], "resume · pick session", warn.Render
+			}
 			return m.sym.states["stopped"], "stopped · resumable", warn.Render
 		}
 		return m.sym.states["stopped"], "ended", muted.Render

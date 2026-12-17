@@ -15,6 +15,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/sadmachine/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamux/internal/chat"
 	"github.com/sadmachine/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamux/internal/config"
 	"github.com/sadmachine/asanamux/internal/gitfacts"
@@ -710,7 +711,7 @@ func (m *Model) focus(pane string) {
 }
 
 func (m *Model) resumable(c state.Chat) bool {
-	return c.SessionID != "" && len(m.deps.Cfg.Agent.Providers[c.Provider].Resume) > 0
+	return len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
 }
 
 func (m *Model) summaryPane(id string) string {

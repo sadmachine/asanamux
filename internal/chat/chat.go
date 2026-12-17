@@ -183,6 +183,19 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	return c, err
 }
 
+// ResumeCommand uses the Codex picker for older chats without a recorded ID.
+// Only omit the positional ID from the standard Codex resume invocation.
+func ResumeCommand(c state.Chat, prov config.Provider) []string {
+	args := prov.Resume
+	if c.SessionID != "" {
+		return cmdrun.Expand(args, cmdrun.Vars{"session_id": c.SessionID})
+	}
+	if n := len(args); c.Provider == "codex" && n >= 3 && filepath.Base(args[n-3]) == "codex" && args[n-2] == "resume" && args[n-1] == "{session_id}" {
+		return cmdrun.Expand(args[:n-1], nil)
+	}
+	return nil
+}
+
 // Resume reopens a stopped chat with its provider's resume command.
 func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Chat, error) {
 	snap, err := s.Store.Load()
@@ -200,11 +213,12 @@ func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Cha
 		}
 	}
 	prov := s.Cfg.Agent.Providers[c.Provider]
-	if c.SessionID == "" || len(prov.Resume) == 0 {
+	argv := ResumeCommand(c, prov)
+	if len(argv) == 0 {
 		return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
 	}
 	p, _ := s.Cfg.Profile(t.Profile)
-	argv := cmdrun.Expand(prov.Resume, cmdrun.Vars{"session_id": c.SessionID})
+
 	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: c.Dir, Env: s.env(*t, p),
 		Argv: append(argv, agentArgs(c)...)})
 	if err != nil {
