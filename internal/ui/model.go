@@ -69,14 +69,15 @@ type Model struct {
 	status      string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
-	refreshErr    string
-	lastSlow      time.Time
-	width         int
-	height        int
-	dialog        dialog
-	zoomed        bool // the open dialog zoomed the sidebar
-	waitingOpen   bool // show tickets under the Waiting header
-	waitingOffset int  // first visible line below the Waiting header
+	refreshErr     string
+	lastSlow       time.Time
+	width          int
+	height         int
+	dialog         dialog
+	zoomed         bool // the open dialog zoomed the sidebar
+	waitingOpen    bool
+	feedbackClosed bool
+	waitingOffset  int // first visible line below the Waiting header
 	// startingFeedback names the ticket whose initial comment lookup is running.
 	startingFeedback string
 	// lastCleanup is when the last cleanup check started.
@@ -190,7 +191,11 @@ func (m *Model) rebuild() {
 func (m *Model) rebuildAt(cur Row) {
 	old := m.cursor
 	tickets := m.matching()
-	m.rows = buildRows(tickets, m.views, m.expanded, m.repos, cur.TicketID, m.waitingOpen)
+	var collapsed []workflow.Group
+	if m.feedbackClosed {
+		collapsed = append(collapsed, workflow.WaitingFeedback)
+	}
+	m.rows = buildRows(tickets, m.views, m.expanded, m.repos, cur.TicketID, m.waitingOpen, collapsed...)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
@@ -205,9 +210,13 @@ func (m *Model) rebuildAt(cur Row) {
 	}
 	m.cursor = max(0, min(old, len(m.rows)-1))
 	m.move(0)
+	// Start on the first feedback ticket, as before the header was selectable.
+	if cur == (Row{}) && !m.feedbackClosed && m.onCollapsibleHeader() && !m.rows[m.cursor].waitingHeader() {
+		m.cursor++
+	}
 	if r, ok := m.selected(); ok && r.TicketID != cur.TicketID {
 		// The fallback row is a different ticket. Its tree starts below it.
-		m.rows = buildRows(tickets, m.views, m.expanded, m.repos, r.TicketID, m.waitingOpen)
+		m.rows = buildRows(tickets, m.views, m.expanded, m.repos, r.TicketID, m.waitingOpen, collapsed...)
 	}
 }
 
@@ -384,8 +393,11 @@ func (m *Model) selectPending() {
 	if m.filter != "" && !slices.ContainsFunc(m.matching(), func(t state.Ticket) bool { return t.ID == id }) {
 		m.filter = ""
 	}
-	if m.views[id].Group == workflow.Waiting {
+	switch m.views[id].Group {
+	case workflow.Waiting:
 		m.waitingOpen = true
+	case workflow.WaitingFeedback:
+		m.feedbackClosed = false
 	}
 	m.rebuildAt(Row{Kind: TicketRow, TicketID: id})
 }
@@ -457,9 +469,8 @@ func (m *Model) key(k string) tea.Cmd {
 		return nil
 	case "left", "h", "right", "l":
 		open := k == "right" || k == "l"
-		if m.onWaitingHeader() {
-			m.waitingOpen = open
-			m.rebuild()
+		if m.onCollapsibleHeader() {
+			m.setHeaderOpen(open)
 		} else if r, ok := m.selected(); ok {
 			if !open && m.collapseReview(r) {
 				return nil
@@ -490,9 +501,8 @@ func (m *Model) key(k string) tea.Cmd {
 	case "filter":
 		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
-		if m.onWaitingHeader() {
-			m.waitingOpen = !m.waitingOpen
-			m.rebuild()
+		if m.onCollapsibleHeader() {
+			m.setHeaderOpen(!m.headerOpen(m.rows[m.cursor]))
 		} else if r, ok := m.selected(); ok {
 			return m.show(r)
 		}
@@ -686,8 +696,24 @@ func (m *Model) openTicket(id string, comment bool) error {
 	return client.SetOptions(ctx, opts...)
 }
 
-func (m *Model) onWaitingHeader() bool {
-	return m.cursor < len(m.rows) && m.rows[m.cursor].waitingHeader()
+func (m *Model) onCollapsibleHeader() bool {
+	return m.cursor < len(m.rows) && m.rows[m.cursor].collapsible()
+}
+
+func (m *Model) headerOpen(r Row) bool {
+	if r.waitingHeader() {
+		return m.waitingOpen
+	}
+	return !m.feedbackClosed
+}
+
+func (m *Model) setHeaderOpen(open bool) {
+	if m.rows[m.cursor].waitingHeader() {
+		m.waitingOpen = open
+	} else {
+		m.feedbackClosed = !open
+	}
+	m.rebuild()
 }
 
 // selected returns only rows that support ticket actions.

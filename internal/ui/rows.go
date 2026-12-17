@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"slices"
+
 	"github.com/sadmachine/asanamux/internal/config"
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/state"
@@ -42,7 +44,7 @@ var groupNames = map[workflow.Group]string{
 
 // buildRows shows the focused ticket's tree unless the user explicitly
 // folded it. Explicitly opened trees stay visible across focus changes.
-func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, focus string, waitingOpen bool) []Row {
+func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, focus string, waitingOpen bool, collapsed ...workflow.Group) []Row {
 	var rows []Row
 	for _, g := range []workflow.Group{workflow.NeedsYou, workflow.Working, workflow.WaitingFeedback, workflow.DoneGroup, workflow.Waiting} {
 		header := -1
@@ -56,7 +58,7 @@ func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded 
 				rows = append(rows, Row{Kind: GroupHeader, Text: groupNames[g]})
 			}
 			rows[header].Count++
-			if g == workflow.Waiting && !waitingOpen {
+			if (g == workflow.Waiting && !waitingOpen) || slices.Contains(collapsed, g) {
 				continue
 			}
 			rows = append(rows, Row{Kind: TicketRow, TicketID: t.ID})
@@ -123,9 +125,13 @@ func (r Row) waitingHeader() bool {
 	return r.Kind == GroupHeader && r.Text == groupNames[workflow.Waiting]
 }
 
+func (r Row) collapsible() bool {
+	return r.Kind == GroupHeader && (r.waitingHeader() || r.Text == groupNames[workflow.WaitingFeedback])
+}
+
 // selectable reports whether the cursor can rest on r.
 func selectable(r Row) bool {
-	return r.waitingHeader() || r.Kind != GroupHeader && r.Kind != ChatsHeader
+	return r.collapsible() || r.Kind != GroupHeader && r.Kind != ChatsHeader
 }
 
 func (r Row) same(o Row) bool {

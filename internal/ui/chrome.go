@@ -200,8 +200,8 @@ func (m *Model) hints() [][2]string {
 	}
 	r, ok := m.selected()
 	switch {
-	case m.onWaitingHeader():
-		if m.waitingOpen {
+	case m.onCollapsibleHeader():
+		if m.headerOpen(m.rows[m.cursor]) {
 			add("show", "collapse")
 		} else {
 			add("show", "expand")
