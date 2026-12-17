@@ -134,7 +134,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	}
 	switch r.Kind {
 	case GroupHeader:
-		style := map[string]func(...string) string{"Needs you": warn.Render, "Working": working.Render, "Done": okStyle.Render}[r.Text]
+		style := map[string]func(...string) string{"Needs you": warn.Render, "Working": working.Render, "Waiting for feedback": muted.Render, "Done": okStyle.Render}[r.Text]
 		head := " " + border.Render(strings.Repeat(m.sym.rule, 2)) + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
 		return []string{head + border.Render(strings.Repeat(m.sym.rule, max(0, m.width-lipgloss.Width(head))))}
 	case TicketRow:
@@ -198,6 +198,12 @@ type attention struct {
 // attention reads a ticket's state into the reason its row shows.
 func (m *Model) attention(t *state.Ticket) attention {
 	v := m.views[t.ID]
+	if f := t.Feedback; f != nil {
+		if f.Reply != "" {
+			return attention{glyph: warn.Render(m.sym.draft), text: warn.Render("Reply from " + f.Reply), action: "ticket"}
+		}
+		return attention{glyph: muted.Render(m.sym.draft), text: muted.Render("Waiting " + age(m.deps.Now().Sub(f.Since))), action: "feedback"}
+	}
 	for _, s := range v.Steps {
 		if s.Status == workflow.Failed {
 			return attention{glyph: errStyle.Render(m.sym.failed), text: errStyle.Render(s.Key + " failed"), action: "next"}

@@ -261,7 +261,7 @@ func (r Runner) Poll(ctx context.Context, ticketID string, panes map[string]tmux
 		if t = s.Ticket(ticketID); t != nil {
 			v := workflow.Evaluate(p, *t, workflow.Facts{Repos: repos})
 			for i, step := range p.Steps {
-				if step.Auto && v.Steps[i].Status == workflow.Available {
+				if t.Feedback == nil && step.Auto && v.Steps[i].Status == workflow.Available {
 					target := ""
 					if len(step.Targets) > 0 {
 						target = step.Targets[0]

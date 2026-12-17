@@ -118,9 +118,13 @@ func (m *Model) groupCounts() map[workflow.Group]int {
 // with style (tc or tt).
 func (m *Model) counts(style func(string, string) string) string {
 	n := m.groupCounts()
+	feedback := ""
+	if n[workflow.WaitingFeedback] > 0 {
+		feedback = style("fg=blue", fmt.Sprintf("%s %d", m.sym.draft, n[workflow.WaitingFeedback])) + " "
+	}
 	return style("fg=yellow", fmt.Sprintf("%s %d", m.sym.states["waiting"], n[workflow.NeedsYou])) + " " +
 		style("fg=brightcyan", fmt.Sprintf("%s %d", m.sym.states["working"], n[workflow.Working])) + " " +
-		style("fg=green", fmt.Sprintf("%s %d", m.sym.done, n[workflow.DoneGroup]))
+		feedback + style("fg=green", fmt.Sprintf("%s %d", m.sym.done, n[workflow.DoneGroup]))
 }
 
 func (m *Model) sidebarTitle() string {
@@ -220,7 +224,16 @@ func (m *Model) hints() [][2]string {
 		} else {
 			add("show", "summary")
 		}
-		add("next", "run next")
+		if f := m.ticket(r.TicketID).Feedback; f != nil {
+			if f.Reply == "" {
+				add("feedback", "cancel wait")
+			} else {
+				add("feedback", "acknowledge")
+			}
+		} else {
+			add("next", "run next")
+			add("feedback", "wait")
+		}
 		add("chat", "new chat")
 		add("ticket", "ticket")
 		add("archive", "archive")

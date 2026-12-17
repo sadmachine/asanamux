@@ -74,7 +74,7 @@ ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
-ready or failed, a draft waiting, or done but unpushed), **Working**, and
+ready or failed, a reply, a draft waiting, or done but unpushed), **Working**, **Waiting for feedback**, and
 **Done**. Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
@@ -98,6 +98,7 @@ and marks the next one to read.
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
+| `w` | wait for feedback, cancel the wait, or acknowledge a reply |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
@@ -114,12 +115,31 @@ In **Extra context**, use the arrow keys to edit text across wrapped and pasted
 lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
 
 Change keys in `[keys]`, by action name: `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
-`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
+`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
+action before `ticket`, `top`, `bottom`, `filter`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
+
+## Waiting for feedback
+
+After posting a review request, press `w` on the ticket. Asanamux records
+the latest comment from someone else and checks once a minute while the
+sidebar runs. Your own follow-ups, edits, and assignment changes don't count.
+A new comment moves the ticket to **Needs you** with the author's name.
+
+Press `T` to read it. Press `w` to acknowledge the reply or cancel a wait.
+Opening the ticket leaves the alert intact. Both states survive restarts,
+protect the worktree from cleanup, and pause new automatic steps. Running
+steps and chats continue. After another review request, press `w` again.
+
+The default command requires a version of asanamate that supports
+`show --format feedback`. A custom `comment.feedback` command receives
+`{id}` and prints the newest comment by someone else as JSON, for example
+`{"id":"123","author":"Sam","created_at":"2026-10-01T10:00:00Z"}`, or
+`null` if none exists. Exit nonzero on failure. A failed poll keeps the
+checkpoint and retries on the next scan.
 
 ## Workflow
 
@@ -208,6 +228,7 @@ element, and a leading `~/` becomes your home directory.
 | Key | Purpose |
 | --- | --- |
 | `ticket.show` | print the ticket's text and comments as Markdown |
+| `comment.feedback` | [check for replies](#waiting-for-feedback), defaults to `asanamate show --format feedback {id}` |
 | `comment.draft` | save a comment draft from Markdown on stdin; fail when one exists |
 | `comment.draft_exists` | exit 0 while a draft waits, 1 when not (optional) |
 | `agents.command`, `agents.states` | list running agents in [asanamate's agent source format](../../docs/extensions.md#agent-sources) |
