@@ -16,10 +16,11 @@ import (
 
 // State is everything asanamux remembers.
 type State struct {
-	Version      int      `json:"version"`
-	LastProvider string   `json:"last_provider,omitempty"`
-	LastEffort   string   `json:"last_effort,omitempty"`
-	Tickets      []Ticket `json:"tickets"`
+	Version      int               `json:"version"`
+	LastProvider string            `json:"last_provider,omitempty"`
+	LastModels   map[string]string `json:"last_models,omitempty"`
+	LastEffort   string            `json:"last_effort,omitempty"`
+	Tickets      []Ticket          `json:"tickets"`
 }
 
 // Ticket is one work item handed to asanamux.
@@ -55,6 +56,7 @@ type Chat struct {
 	ID        string          `json:"id"`
 	Kind      string          `json:"kind"` // KindExplore or KindFix
 	Provider  string          `json:"provider"`
+	Model     string          `json:"model,omitempty"`
 	Effort    string          `json:"effort,omitempty"`
 	Pane      string          `json:"pane,omitempty"`
 	SessionID string          `json:"session_id,omitempty"`

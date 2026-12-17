@@ -132,7 +132,14 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
-Press `c` and tab to **Agent effort** for `claude` or `codex`. Use the arrow
+Press `c`, choose **Agent**, then tab to **Model**. Use `←`/`→` or space to
+cycle through Claude aliases or models listed in the local Codex cache
+(`$CODEX_HOME/models_cache.json`, normally under `~/.codex`). If that list
+is unavailable, Codex shows a built-in shortlist. **Default** lets the CLI
+choose. Each agent remembers its last selection. Resuming a chat reuses
+the model you chose when starting it.
+
+Tab to **Agent effort** for `claude` or `codex`. Use the arrow
 keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chats
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.

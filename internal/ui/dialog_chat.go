@@ -16,7 +16,7 @@ import (
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
 )
 
-// chatDialog asks how to start a chat: kind, agent, effort, extra context, the
+// chatDialog asks how to start a chat: kind, agent, model, effort, extra context, the
 // handoff note, and the profile's start options.
 type chatDialog struct {
 	ticketID, heading string
@@ -26,6 +26,7 @@ type chatDialog struct {
 	kind              int
 	providers         []string
 	provider          int
+	models            map[string]*modelPicker
 	effort            int
 	last              string // the provider the last chat used
 	extra             textField
@@ -42,19 +43,22 @@ type handoffNote struct {
 	info   string // such as "3 lines · 1h ago"
 }
 
-func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, last, lastEffort string, note handoffNote) *chatDialog {
+func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, st state.State, note handoffNote) *chatDialog {
 	d := &chatDialog{ticketID: t.ID, heading: "New chat · " + strings.TrimPrefix(shortID(t.ID), "·") + " " + t.Title,
-		branch: t.Branch, repo: filepath.Base(t.Repo), profile: p, last: last,
+		branch: t.Branch, repo: filepath.Base(t.Repo), profile: p, last: st.LastProvider, models: map[string]*modelPicker{},
 		kinds: []string{state.KindFix, state.KindExplore}, extra: textField{multiline: true},
 		options: p.Options, values: map[string]bool{}, handoffInfo: note.info}
 	for name := range providers {
 		d.providers = append(d.providers, name)
+		if picker := newModelPicker(name, st.LastModels[name]); picker != nil {
+			d.models[name] = picker
+		}
 	}
 	slices.Sort(d.providers)
-	if i := slices.Index(d.providers, last); i >= 0 {
+	if i := slices.Index(d.providers, st.LastProvider); i >= 0 {
 		d.provider = i
 	}
-	d.effort = slices.Index(chat.EffortLevels(), lastEffort)
+	d.effort = slices.Index(chat.EffortLevels(), st.LastEffort)
 	if d.effort < 0 {
 		d.effort = 1 // medium
 	}
@@ -74,9 +78,19 @@ func (d *chatDialog) effortLevels() []string {
 	return chat.EffortLevels()
 }
 
+func (d *chatDialog) modelPicker() *modelPicker {
+	if len(d.providers) == 0 {
+		return nil
+	}
+	return d.models[d.providers[d.provider]]
+}
+
 // fields lists the focusable fields in order.
 func (d *chatDialog) fields() []string {
 	f := []string{"kind", "provider"}
+	if d.modelPicker() != nil {
+		f = append(f, "model")
+	}
 	if len(d.effortLevels()) > 0 {
 		f = append(f, "effort")
 	}
@@ -94,6 +108,10 @@ func (d *chatDialog) request() chat.StartRequest {
 	r := chat.StartRequest{TicketID: d.ticketID, Kind: d.kinds[d.kind], Extra: d.extra.String(), Options: map[string]bool{}}
 	if len(d.providers) > 0 {
 		r.Provider = d.providers[d.provider]
+		if picker := d.modelPicker(); picker != nil {
+			r.Model = picker.choices[picker.index]
+			r.RememberModel = true
+		}
 		if levels := d.effortLevels(); len(levels) > 0 {
 			r.Effort = levels[d.effort]
 		}
@@ -140,6 +158,10 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		case field == "provider" && len(d.providers) > 0:
 			d.provider = cycle(d.provider, len(d.providers))
+			return nil
+		case field == "model":
+			picker := d.modelPicker()
+			picker.index = cycle(picker.index, len(picker.choices))
 			return nil
 		case field == "effort":
 			d.effort = cycle(d.effort, len(d.effortLevels()))
@@ -238,6 +260,13 @@ func (d *chatDialog) render(width, height int, sym symbolSet) string {
 		}
 	}
 	line("provider", "Agent", provider)
+	if picker := d.modelPicker(); picker != nil {
+		name := picker.choices[picker.index]
+		if name == "" {
+			name = "Default"
+		}
+		line("model", "Model", "< "+segments([]string{truncate(name, valueW-6)}, 0)+" >")
+	}
 	if levels := d.effortLevels(); len(levels) > 0 {
 		line("effort", "Agent effort", segments(levels, d.effort))
 	}
@@ -304,7 +333,7 @@ func (m *Model) openChatDialog(id string) {
 			}
 		}
 	}
-	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st.LastProvider, m.st.LastEffort, note))
+	m.openDialog(newChatDialog(*t, m.deps.profile(*t), m.deps.Cfg.Agent.Providers, m.st, note))
 }
 
 func (m *Model) startChat(r chat.StartRequest) tea.Cmd {
