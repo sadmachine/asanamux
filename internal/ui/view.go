@@ -51,13 +51,26 @@ func (m *Model) sidebarView() string {
 	if len(lines) == 0 {
 		return strings.Join(append([]string{m.emptyView(room)}, foot...), "\n")
 	}
-	start := m.scroll(lines, room)
 	shown := make([]string, room)
-	for i := range shown {
-		if j := start + i; j < len(lines) {
-			shown[i] = lines[j].text
+	i := slices.IndexFunc(lines, func(l line) bool { return m.rows[l.row].waitingHeader() })
+	if i >= 0 && room > 1 {
+		// Waiting grows upward into unused space. When both lists are
+		// long, share the sidebar and scroll each independently.
+		header, waiting := lines[i], lines[i+1:]
+		lines = lines[:i]
+		height := max(room-i, (room+1)/2)
+		// Keep room for a two-line ticket in the focused section.
+		if m.cursor > header.row {
+			height = max(height, min(room, 3))
+		} else if m.cursor < header.row {
+			height = min(height, max(1, room-2))
 		}
+		room -= min(height, 1+len(waiting))
+		shown[room] = header.text
+		body := shown[room+1:]
+		m.waitingOffset = m.drawLines(body, waiting, m.waitingOffset)
 	}
+	m.offset = m.drawLines(shown[:room], lines, m.offset)
 	return strings.Join(append(shown, foot...), "\n")
 }
 
@@ -78,10 +91,20 @@ func (m *Model) lines() []line {
 	return out
 }
 
-// scroll returns the first line to draw. The view moves only when the
-// selected row leaves it, keeps a group header above the row in sight, and
-// leaves no blank lines below the list.
-func (m *Model) scroll(lines []line, room int) int {
+func (m *Model) drawLines(dst []string, lines []line, offset int) int {
+	start := m.scrollOffset(lines, len(dst), offset)
+	for i, l := range lines[start:min(len(lines), start+len(dst))] {
+		dst[i] = l.text
+	}
+	return start
+}
+
+// Keep the selected row and its group header visible when they fit.
+func (m *Model) scrollOffset(lines []line, room, offset int) int {
+	if room == 0 {
+		return 0
+	}
+	offset = min(offset, max(0, len(lines)-room))
 	first, last := -1, -1
 	for i, l := range lines {
 		if l.row == m.cursor {
@@ -92,15 +115,15 @@ func (m *Model) scroll(lines []line, room int) int {
 		}
 	}
 	if first < 0 {
-		return 0
+		return offset
+	}
+	if last-first >= room {
+		return first
 	}
 	if r := lines[first].row; first > 0 && r > 0 && m.rows[r-1].Kind == GroupHeader {
 		first--
 	}
-	m.offset = min(m.offset, first)
-	m.offset = max(m.offset, last-room+1, 0)
-	m.offset = max(0, min(m.offset, len(lines)-room))
-	return m.offset
+	return max(min(offset, first), last-room+1)
 }
 
 // emptyView fills room lines with how to hand a ticket over, or, when the

@@ -75,8 +75,10 @@ the check fails, the sidebar stays and shows the error.
 
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
 ready or failed, a reply, a draft waiting, or done but unpushed), **Working**,
-**Waiting**, **Waiting for feedback**, and **Done**. Tickets waiting for a merge or a background
-check such as release stay under **Waiting**, collapsed by default.
+**Waiting for feedback**, **Done**, and **Waiting**. The **Waiting** section
+stays pinned to the bottom of the sidebar and expands upward. It starts
+collapsed and holds tickets waiting for a merge or a background check
+such as release.
 Select the header and press `enter` to toggle it. Polling continues while
 collapsed. Failed checks and merge conflicts move to **Needs you**.
 
