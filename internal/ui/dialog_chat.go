@@ -110,7 +110,11 @@ func (d *chatDialog) request() chat.StartRequest {
 func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	fields := d.fields()
 	field := fields[d.focus]
-	switch k := msg.String(); k {
+	k := msg.String()
+	if field == "extra" && d.extra.key(msg) {
+		return nil
+	}
+	switch k {
 	case "esc":
 		m.closeDialog()
 		return nil
@@ -148,9 +152,6 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 			d.values[id] = !d.values[id]
 			return nil
 		}
-	}
-	if field == "extra" {
-		d.extra.key(msg)
 	}
 	return nil
 }
@@ -227,7 +228,7 @@ func (d *chatDialog) render(width, height int, sym symbolSet) string {
 		}
 		fields = append(fields, lipgloss.JoinHorizontal(align, prefix, value))
 	}
-	help := lipgloss.NewStyle().Width(width-labelW-1).Render(d.kindHelp())
+	help := lipgloss.NewStyle().Width(width - labelW - 1).Render(d.kindHelp())
 	line("kind", "Kind", segments(d.kinds, d.kind)+"\n"+muted.Render(help))
 	provider := muted.Render("none configured")
 	if len(d.providers) > 0 {
@@ -259,9 +260,12 @@ func (d *chatDialog) render(width, height int, sym symbolSet) string {
 		}
 		line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 	}
+	hints := keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
+	if focus == "extra" {
+		hints = keyHints(sym, "enter", "start", "tab", "next field", "shift+tab", "previous", "←↑↓→", "move", "esc", "cancel")
+	}
 	footer := border.Render(strings.Repeat(sym.rule, width)) + "\n" +
-		muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n" +
-		keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
+		muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n" + hints
 
 	// Measure with the frame's wrapping so long labels and hints count too.
 	spaced := strings.Join(fields, "\n\n") + "\n" + footer

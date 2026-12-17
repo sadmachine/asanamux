@@ -1,5 +1,5 @@
 # Example asanamux config: asanamate as the ticket tool, ccmux for agent
-# state, GitLab merge requests, and a Fuse workflow profile. Copy it to
+# state, GitLab merge requests, and Fuse workflow profiles. Copy it to
 # ~/.config/asanamux/config.toml and adjust.
 
 # Glyphs: "nerd" needs a Nerd Font; unset means unicode on a UTF-8 locale,
@@ -47,6 +47,44 @@ focus_key = "M-s"
 interval = "1h"
 merged_into = "origin/release"
 
+# Standalone Fuse packages have no society checkout or database.
+[[profiles]]
+name = "fuse-vendor"
+match = ["jq", "-e", '.name == "imarc/cpa-tech" or .name == "imarc/inkwell"', "composer.json"]
+base = "origin/release"
+env = { ASANA_SESSIONS_TASK = "{id}" }
+prompt = "Base new ticket branches on freshly fetched origin/release with upstream origin/<same name>. Check existing branches for unrelated commits before continuing."
+
+[[profiles.labels]]
+path = "."
+label = "xplat"
+
+[[profiles.steps]]
+type = "chat"
+name = "fix"
+prompt = "When the fix is complete, commit it to the ticket branch without asking first. Follow this repository's commit conventions. Do not push."
+
+[[profiles.steps]]
+type = "review"
+
+[[profiles.steps]]
+type = "agent"
+name = "dev push"
+prompt = "Push the ticket branch to origin, then merge it into freshly fetched origin/dev in a temporary worktree and push to dev. Never force push. Stop on conflicts. Leave the ticket worktree on its branch."
+check = ["sh", "-c", 'git fetch -q origin dev && git merge-base --is-ancestor "$ASANAMUX_BRANCH" origin/dev']
+
+[[profiles.steps]]
+type = "draft"
+name = "ticket comment"
+prompt = """Use the writing-asana-comments skill to draft a comment for this ticket. Do not post it.
+@mention the PM who handed over the ticket. Say the {labels} change is on dev and branch, and name the package.
+Describe the problem and solution unless already covered in the thread. End with any follow-up questions or work for the team."""
+
+[[profiles.steps]]
+type = "mr"
+targets = ["next", "release", "testing", "dev"]
+create = ["glab", "mr", "create", "--source-branch", "{branch}", "--target-branch", "{target}", "--fill", "--yes"]
+
 # Fuse societies: the repo requires imarc/cpa-tech.
 [[profiles]]
 name = "fuse"
@@ -83,7 +121,7 @@ type = "review"
 [[profiles.steps]]
 type = "agent"
 name = "dev push"
-prompt = "/fuse-dev-push"
+prompt = "Use the fuse-dev-push skill to push this ticket branch to dev in each touched repository."
 # Done once origin/dev holds the branch in every touched repo.
 check = ["sh", "-c", 'printf "%s\n" "$ASANAMUX_REPOS" | while IFS= read -r r; do git -C "$r" fetch -q origin dev && git -C "$r" merge-base --is-ancestor "$ASANAMUX_BRANCH" origin/dev || exit 1; done']
 
