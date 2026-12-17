@@ -300,7 +300,7 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *noteDialog) paste(_ *Model, text string) { d.text.paste(text) }
 
-func (d *noteDialog) render(width int, sym symbolSet) string {
+func (d *noteDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	if d.place != "" {
 		b.WriteString(muted.Render(truncate(d.place, width)) + "\n")

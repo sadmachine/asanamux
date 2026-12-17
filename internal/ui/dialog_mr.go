@@ -63,7 +63,7 @@ func (d *mrDialog) title() string {
 	return "Open merge requests · " + strings.TrimPrefix(shortID(d.ticketID), "·")
 }
 
-func (d *mrDialog) render(width int, sym symbolSet) string {
+func (d *mrDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString("  Target branch\n")
 	for i, t := range d.targets {

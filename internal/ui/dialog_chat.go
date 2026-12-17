@@ -211,27 +211,22 @@ func segments(choices []string, on int) string {
 	return strings.Join(out, "")
 }
 
-func (d *chatDialog) render(width int, sym symbolSet) string {
-	var b strings.Builder
+func (d *chatDialog) render(width, height int, sym symbolSet) string {
+	var fields []string
 	focus := d.fields()[d.focus]
 	labelW := 15
 	valueW := max(10, width-labelW-2)
+	indent := strings.Repeat(" ", labelW+1)
 	line := func(id, label, value string) {
 		mark, style := " ", muted
 		if id == focus {
 			mark, style = accent.Render(sym.marker), accent
 		}
-		rows := strings.Split(value, "\n")
-		b.WriteString(mark + style.Render(pad(truncate(label, labelW-1), labelW)) + rows[0] + "\n")
-		for _, r := range rows[1:] {
-			b.WriteString(strings.Repeat(" ", labelW+1) + r + "\n")
-		}
+		prefix := mark + style.Render(pad(truncate(label, labelW-1), labelW))
+		fields = append(fields, prefix+strings.ReplaceAll(value, "\n", "\n"+indent))
 	}
-	help := func(text string) {
-		b.WriteString(muted.Render(lipgloss.NewStyle().PaddingLeft(labelW+1).Width(width).Render(text)) + "\n")
-	}
-	line("kind", "Kind", segments(d.kinds, d.kind))
-	help(d.kindHelp())
+	help := lipgloss.NewStyle().Width(width - labelW - 1).Render(d.kindHelp())
+	line("kind", "Kind", segments(d.kinds, d.kind)+"\n"+muted.Render(help))
 	provider := muted.Render("none configured")
 	if len(d.providers) > 0 {
 		provider = segments(d.providers, d.provider)
@@ -262,14 +257,19 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 		}
 		line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 	}
-	b.WriteString(border.Render(strings.Repeat(sym.rule, width)) + "\n")
-	b.WriteString(muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n")
 	hints := keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
 	if focus == "extra" {
 		hints = keyHints(sym, "enter", "start", "tab", "next field", "shift+tab", "previous", "←↑↓→", "move", "esc", "cancel")
 	}
-	b.WriteString(hints)
-	return b.String()
+	footer := border.Render(strings.Repeat(sym.rule, width)) + "\n" +
+		muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n" + hints
+
+	// Measure with the frame's wrapping so long labels and hints count too.
+	spaced := strings.Join(fields, "\n\n") + "\n" + footer
+	if lipgloss.Height(lipgloss.NewStyle().Width(width).Render(spaced)) <= height {
+		return spaced
+	}
+	return strings.Join(fields, "\n") + "\n" + footer
 }
 
 type chatStartedMsg struct {
