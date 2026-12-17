@@ -34,6 +34,7 @@ type Group int
 const (
 	NeedsYou Group = iota
 	Working
+	WaitingFeedback
 	DoneGroup
 )
 
@@ -147,6 +148,12 @@ func ifAvailable(ok bool) Status {
 }
 
 func group(v View, t state.Ticket, f Facts) Group {
+	if t.Feedback != nil {
+		if t.Feedback.Reply != "" {
+			return NeedsYou
+		}
+		return WaitingFeedback
+	}
 	if len(v.Reasons) > 0 {
 		return NeedsYou
 	}

@@ -74,14 +74,14 @@ ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
-ready or failed, a draft waiting, or done but unpushed), **Working**, and
+ready or failed, a reply, a draft waiting, or done but unpushed), **Working**, **Waiting for feedback**, and
 **Done**. Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
 with the key that answers it. An expanded ticket lists its steps as a
 tree; each chat sits under the step named after its kind, other chats
-follow under `chats`, and an open review lists its commits, the next one
-to read marked.
+follow under `chats`, and an open review lists each commit with its repo name
+and marks the next one to read.
 
 When a chat is visible, switching tickets shows the chat that needs
 attention on the new ticket, or its newest live chat. Keyboard focus stays
@@ -104,6 +104,7 @@ put. Browsing never starts or resumes a chat.
 | `space` | mark the selected commit reviewed |
 | `]` / `[` | next or previous commit |
 | `N` | paste a review note about what Hunk shows into the fix chat, without sending it; the note box opens at the sidebar's foot so Hunk stays in sight |
+| `w` | wait for feedback, cancel the wait, or acknowledge a reply |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
@@ -116,13 +117,35 @@ keys (`←`/`→`) or space to choose **low**, **medium**, or **high**. New chat
 start at medium until you choose a level, then remember your last choice.
 Resuming a chat keeps its own effort level.
 
+In **Extra context**, use the arrow keys to edit text across wrapped and pasted
+lines. Press `Tab` or `Shift+Tab` to change fields. `Enter` starts the chat.
+
 Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
-`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `dismiss`,
+`review`, `reviewed`, `next_commit`, `prev_commit`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, or `filter` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, `filter`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
+
+## Waiting for feedback
+
+After posting a review request, press `w` on the ticket. Asanamux records
+the latest comment from someone else and checks once a minute while the
+sidebar runs. Your own follow-ups, edits, and assignment changes don't count.
+A new comment moves the ticket to **Needs you** with the author's name.
+
+Press `T` to read it. Press `w` to acknowledge the reply or cancel a wait.
+Opening the ticket leaves the alert intact. Both states survive restarts,
+protect the worktree from cleanup, and pause new automatic steps. Running
+steps and chats continue. After another review request, press `w` again.
+
+The default command requires a version of asanamate that supports
+`show --format feedback`. A custom `comment.feedback` command receives
+`{id}` and prints the newest comment by someone else as JSON, for example
+`{"id":"123","author":"Sam","created_at":"2026-10-01T10:00:00Z"}`, or
+`null` if none exists. Exit nonzero on failure. A failed poll keeps the
+checkpoint and retries on the next scan.
 
 ## Workflow
 
@@ -137,7 +160,12 @@ exits 0 in its repo. Step types:
 | `command` | runs `run` in its own pane in the worktree | the pane exits 0 |
 | `draft` | asks the agent to write a comment to a file, then saves it with `comment.draft` and opens the ticket beside the work pane with the draft focused for review | the draft is saved |
 | `mr` | asks for a target (first is default), runs `create` in each touched repo | the provider reports every created request closed or merged |
-| `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, any other exit fails |
+| `check` | runs `check` immediately in the background, then once per minute while waiting | exit 0 completes, 1 waits, other exits retry automatically with `auto = true` |
+
+Asanamux sends prompts verbatim after expanding placeholders. For profiles
+shared by Claude Code and Codex, name skills in plain language, such as
+`Use the fuse-dev-push skill to push this ticket branch to dev.` Codex
+reserves leading slash commands for its own commands.
 
 Steps run only when you trigger them, unless `auto = true`. Review opens
 once the ticket has commits and reopens when new commits arrive; `mr`
@@ -148,8 +176,24 @@ Print the merge request URL on the last line of `create` output. Every
 minute, asanamux matches those URLs against `pull_requests.commands`.
 Open, draft, and missing requests keep the step running.
 
+On a failed `mr` row, press `enter` for the target, failure details by
+repo, and suggested fixes. Scroll with `↑` and `↓`, or press `end` for
+the last line. Press `n` to choose a target again, then `enter` to retry.
+The previous target is preselected when available. Repos with saved MR
+links are skipped. Check for an existing MR before retrying if the
+command failed after creating one.
+
+Failed attempts save up to the last 8 KiB each of stdout and stderr per
+repo in local ticket state. Keep secrets out of `create` output. Older
+failures show only the previously saved summary.
+
 A `check` step runs without a pane or agent. It has a one-minute timeout.
-Press `n` to retry a failed check. Use an executable or explicitly invoke
+With `auto = true`, errors and timeouts leave the check running. The sidebar
+shows the last error until the command exits 0 or 1. Previously failed
+automatic checks resume on the next poll. For manual checks, press `n` to
+retry after an error.
+
+Use an executable or explicitly invoke
 a shell. For example, to wait for two branch tips to have identical trees
 in the ticket worktree, add this to a profile:
 
@@ -190,6 +234,7 @@ element, and a leading `~/` becomes your home directory.
 | Key | Purpose |
 | --- | --- |
 | `ticket.show` | print the ticket's text and comments as Markdown |
+| `comment.feedback` | [check for replies](#waiting-for-feedback), defaults to `asanamate show --format feedback {id}` |
 | `comment.draft` | save a comment draft from Markdown on stdin; fail when one exists |
 | `comment.draft_exists` | exit 0 while a draft waits, 1 when not (optional) |
 | `agents.command`, `agents.states` | list running agents in [asanamate's agent source format](../../docs/extensions.md#agent-sources) |

@@ -110,7 +110,11 @@ func (d *chatDialog) request() chat.StartRequest {
 func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	fields := d.fields()
 	field := fields[d.focus]
-	switch k := msg.String(); k {
+	k := msg.String()
+	if field == "extra" && d.extra.key(msg) {
+		return nil
+	}
+	switch k {
 	case "esc":
 		m.closeDialog()
 		return nil
@@ -148,9 +152,6 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 			d.values[id] = !d.values[id]
 			return nil
 		}
-	}
-	if field == "extra" {
-		d.extra.key(msg)
 	}
 	return nil
 }
@@ -263,7 +264,11 @@ func (d *chatDialog) render(width int, sym symbolSet) string {
 	}
 	b.WriteString(border.Render(strings.Repeat(sym.rule, width)) + "\n")
 	b.WriteString(muted.Render(truncate("Prompt: "+d.promptParts(), width)) + "\n\n")
-	b.WriteString(keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel"))
+	hints := keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
+	if focus == "extra" {
+		hints = keyHints(sym, "enter", "start", "tab", "next field", "shift+tab", "previous", "←↑↓→", "move", "esc", "cancel")
+	}
+	b.WriteString(hints)
 	return b.String()
 }
 
