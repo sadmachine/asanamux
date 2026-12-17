@@ -140,7 +140,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
-| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section. Explicitly expanding a ticket shows completed review commits |
+| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section. Expanding shows completed review commits. Collapse once to hide those commits, twice to fold the ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |

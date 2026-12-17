@@ -425,6 +425,28 @@ func (m *Model) action(key string) string {
 	return ""
 }
 
+// collapseReview returns an explicitly expanded ticket to its focused
+// layout, which hides completed commits but keeps the steps visible.
+func (m *Model) collapseReview(r Row) bool {
+	if !m.expanded[r.TicketID] || !slices.ContainsFunc(m.rows, func(row Row) bool {
+		return row.TicketID == r.TicketID && row.Kind == CommitRow
+	}) {
+		return false
+	}
+	for _, step := range m.views[r.TicketID].Steps {
+		if step.Type != config.StepReview || step.Status != workflow.Done || step.Hidden {
+			continue
+		}
+		delete(m.expanded, r.TicketID)
+		if r.Kind == CommitRow {
+			r = Row{Kind: StepRow, TicketID: r.TicketID, StepKey: step.Key}
+		}
+		m.rebuildAt(r)
+		return true
+	}
+	return false
+}
+
 func (m *Model) key(k string) tea.Cmd {
 	switch k {
 	case "up", "k":
@@ -439,6 +461,9 @@ func (m *Model) key(k string) tea.Cmd {
 			m.waitingOpen = open
 			m.rebuild()
 		} else if r, ok := m.selected(); ok {
+			if !open && m.collapseReview(r) {
+				return nil
+			}
 			m.expanded[r.TicketID] = open
 			m.rebuild()
 		}
