@@ -9,11 +9,11 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/review"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
 // hunkPane is a ticket's Hunk window, the repo it is open on, and the

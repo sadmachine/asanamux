@@ -16,13 +16,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // fakeTmux answers tmux commands from a table of live panes.
@@ -1033,5 +1033,23 @@ func TestStaleSnapshotPreservesNewerSelection(t *testing.T) {
 	}
 	if row, _ := m.selected(); row.TicketID != "1" || s.PendingSelection != "1" {
 		t.Fatalf("row=%+v pending=%q", row, s.PendingSelection)
+	}
+}
+
+func TestCustomTicketReaders(t *testing.T) {
+	ft := &fakeTmux{}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "OPS-42"})
+	m.deps.Cfg.Ticket.Read = []string{"/bin/echo", "ticket", "{id}"}
+	m.deps.Cfg.Comment.Review = []string{"/bin/echo", "draft", "--key={id}"}
+	for _, tc := range []struct {
+		comment bool
+		want    string
+	}{{false, "/bin/echo ticket OPS-42"}, {true, "/bin/echo draft --key=OPS-42"}} {
+		if err := m.openTicket("OPS-42", tc.comment); err != nil {
+			t.Fatal(err)
+		}
+		if got := ft.called("tmux split-window"); len(got) == 0 || !strings.HasSuffix(got[len(got)-1], tc.want) {
+			t.Fatalf("want %s, got %v", tc.want, got)
+		}
 	}
 }

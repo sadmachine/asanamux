@@ -7,9 +7,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 func TestMRDialogDefaultFirst(t *testing.T) {

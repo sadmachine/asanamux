@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"path"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/prs"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 // Status is a step's status.

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 // Remote is a git remote of a repo.

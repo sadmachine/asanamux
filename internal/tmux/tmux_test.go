@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 func argv(c cmdrun.Cmd) string { return strings.Join(c.Argv, " ") }

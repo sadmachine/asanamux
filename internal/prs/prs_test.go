@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 var tickets = []TicketRef{{GID: "42", URL: "https://x/42", Branch: "fix/42",

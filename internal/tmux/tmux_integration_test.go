@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 // testServer returns a client on a private tmux server, killed at cleanup.

@@ -6,29 +6,49 @@ ticket, and the stage each ticket is at, from the first chat through a
 commit-by-commit review in [Hunk](https://github.com/modem-dev/hunk) to
 merge requests and cleanup.
 
-It lives in the asanamate repository but is its own Go module. It talks
-to ticket trackers, agents, and GitLab through the
-commands in its config, so any ticket tracker or agent tool that speaks
-those contracts works.
+Configure commands for your ticket tracker, coding agents, and merge
+requests. The example uses asanamate and GitLab.
 
 ## Requirements
 
 - tmux 3.2 or later
 - git
-- asanamate on `PATH` for `T` and draft review (`read --comment`)
+- [asanamate](https://github.com/sadmachine/asanamate) on `PATH` for the default ticket reader, draft review and feedback commands
 - Hunk 0.25 or later, for review
 - the agent CLIs you configure (Claude Code, Codex, ...)
 
 ## Install
 
-asanamux is its own Go module, so install it from its directory:
+Install the CLI on your `PATH` with Go 1.26.7 or later:
 
 ```sh
-cd packages/asanamux && go install ./cmd/asanamux
+go install github.com/sadmachine/asanamux/cmd/asanamux@latest
 ```
 
-Copy [examples/config.toml](examples/config.toml) to
+From a checkout, run `go install ./cmd/asanamux`. Tagged
+[releases](https://github.com/sadmachine/asanamux/releases) package binaries
+for Linux and macOS on amd64 and arm64. Verify the archive against
+`checksums.txt` and put the extracted `asanamux` on your `PATH`.
+
+Existing users can keep their config, state, and asanamate actions.
+For a new setup, copy [examples/config.toml](examples/config.toml) to
 `~/.config/asanamux/config.toml` and adjust it.
+
+### Optional tmux binding
+
+Add these lines before the [TPM](https://github.com/tmux-plugins/tpm)
+initialization line in `~/.tmux.conf`:
+
+```tmux
+set -g @plugin 'sadmachine/asanamux'
+set -g @asanamux-key 'a'
+```
+
+Reload tmux config and press prefix then `I` to install the binding.
+Press prefix then `a` to open or switch to the asanamux session.
+Choose another key before loading the plugin if `a` is already bound.
+TPM manages the binding. Install and update the CLI separately.
+Without TPM, add `run-shell '/absolute/path/to/asanamux.tmux'` instead.
 
 ## Use
 
@@ -124,7 +144,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
-| `T` | toggle the highlighted ticket’s own reader beside the work pane with `asanamate read <id>` (requires a numeric Asana ID) |
+| `T` | toggle the highlighted ticket’s own reader beside the work pane using `ticket.read` |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
 | `n` | run the selected step, inspect a blocked MR, or confirm a repeat of a completed step. On the ticket row, run the next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
@@ -313,15 +333,21 @@ offered. Cleanup never deletes branches.
 are argv arrays, run without a shell. `{id}`, `{branch}`, `{target}`,
 `{repo}`, `{path}`, `{session_id}`, and `{labels}` are replaced in each
 element, and a leading `~/` becomes your home directory.
+Both interactive commands require `{id}` in an argument. The default
+reader expects numeric Asana IDs. For other trackers, configure both
+commands to accept your IDs, such as `OPS-42`, and set the show, draft,
+and feedback commands for the features you use.
 
 | Key | Purpose |
 | --- | --- |
+| `ticket.read` | open the ticket pane, defaults to `asanamate read {id}` |
+| `comment.review` | open a saved draft, defaults to `asanamate read --comment {id}` |
 | `ticket.show` | print the ticket's text and comments as Markdown |
 | `comment.feedback` | [check for replies](#waiting-for-feedback), defaults to `asanamate show --format feedback {id}` |
 | `comment.draft` | save a comment draft from Markdown on stdin; fail when one exists |
 | `comment.draft_exists` | exit 0 while a draft waits, 1 when not (optional) |
-| `agents.command`, `agents.states` | list running agents in [asanamate's agent source format](../../docs/extensions.md#agent-sources) |
-| `pull_requests.commands` | look up merge requests with [asanamate's pull request protocol](../../docs/extensions.md#pull-requests) |
+| `agents.command`, `agents.states` | list running agents in [asanamate's agent source format](https://github.com/sadmachine/asanamate/blob/main/docs/extensions.md#agent-sources) |
+| `pull_requests.commands` | look up merge requests with [asanamate's pull request protocol](https://github.com/sadmachine/asanamate/blob/main/docs/extensions.md#pull-requests) |
 | `agent.providers.<name>.command` | start the agent; the prompt is its last argument |
 | `agent.providers.<name>.resume` | resume a chat by `{session_id}` |
 | `agent.providers.<name>.session_arg` | arguments that set the session id at start |

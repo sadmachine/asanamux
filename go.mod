@@ -1,4 +1,4 @@
-module github.com/sadmachine/asanamate/packages/asanamux
+module github.com/sadmachine/asanamux
 
 go 1.26.7
 

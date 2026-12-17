@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 func TestMatchProfile(t *testing.T) {

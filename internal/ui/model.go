@@ -14,14 +14,14 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/prs"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/prs"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // Deps are the sidebar's collaborators.
@@ -567,18 +567,20 @@ func (m *Model) syncReader() error {
 }
 
 func (m *Model) openTicket(id string, comment bool) error {
-	bin, err := exec.LookPath("asanamate")
-	switch {
-	case err != nil:
-		return errors.New("Install asanamate and make sure it is on PATH.")
-	case id == "" || strings.Trim(id, "0123456789") != "":
-		return errors.New("Asanamate needs a numeric Asana ticket ID.")
+	if err := state.ValidID(id); err != nil {
+		return err
 	}
-	argv := []string{bin, "read"}
+	command := m.deps.Cfg.Ticket.Read
 	if comment {
-		argv = append(argv, "--comment")
+		command = m.deps.Cfg.Comment.Review
 	}
-	spec := tmux.PaneSpec{Argv: append(argv, id)}
+	argv := cmdrun.Expand(command, cmdrun.Vars{"id": id})
+	bin, err := exec.LookPath(argv[0])
+	if err != nil {
+		return err
+	}
+	argv[0] = bin
+	spec := tmux.PaneSpec{Argv: argv}
 	ctx, client := bgctx(), m.deps.Tmux
 	park := comment && id != m.active
 	var pane string

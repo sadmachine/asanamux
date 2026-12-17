@@ -20,10 +20,14 @@ import (
 type Config struct {
 	Symbols string `toml:"symbols"`
 	Ticket  struct {
+		// Read opens the interactive ticket reader for {id}.
+		Read []string `toml:"read"`
 		Show []string `toml:"show"`
 	} `toml:"ticket"`
 	Comment struct {
-		Draft []string `toml:"draft"`
+		// Review opens the saved draft editor for {id}.
+		Review []string `toml:"review"`
+		Draft  []string `toml:"draft"`
 		// Feedback returns the newest comment from another person, or JSON null.
 		Feedback    []string `toml:"feedback"`
 		DraftExists []string `toml:"draft_exists"`
@@ -173,6 +177,8 @@ func (c Config) sharedKey() error {
 // Default returns the config used when no file exists.
 func Default() Config {
 	var c Config
+	c.Ticket.Read = []string{"asanamate", "read", "{id}"}
+	c.Comment.Review = []string{"asanamate", "read", "--comment", "{id}"}
 	c.Comment.Feedback = []string{"asanamate", "show", "--format", "feedback", "{id}"}
 	c.Workspace.Remove = []string{"git", "-C", "{repo}", "worktree", "remove", "{path}"}
 	c.Cleanup.Interval = Duration{time.Hour}
@@ -286,6 +292,15 @@ func (c Config) validate() error {
 	case "", SymbolsNerd, SymbolsUnicode, SymbolsASCII:
 	default:
 		return fmt.Errorf("symbols: %q is not nerd, unicode, or ascii", c.Symbols)
+	}
+	for _, cmd := range []struct {
+		key  string
+		argv []string
+	}{{"ticket.read", c.Ticket.Read}, {"comment.review", c.Comment.Review}} {
+		if len(cmd.argv) < 2 || strings.TrimSpace(cmd.argv[0]) == "" || strings.Contains(cmd.argv[0], "{id}") ||
+			!slices.ContainsFunc(cmd.argv[1:], func(arg string) bool { return strings.Contains(arg, "{id}") }) {
+			return fmt.Errorf("%s: command with an {id} argument required", cmd.key)
+		}
 	}
 	if len(c.Comment.Feedback) == 0 || strings.TrimSpace(c.Comment.Feedback[0]) == "" {
 		return errors.New("comment.feedback: command required")

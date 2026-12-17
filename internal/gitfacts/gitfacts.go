@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 // Commit is one commit on a ticket branch.

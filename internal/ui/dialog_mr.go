@@ -10,11 +10,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/steps"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/steps"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // mrDialog picks the merge request target; the step's first target is the

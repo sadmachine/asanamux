@@ -7,10 +7,14 @@
 # symbols = "nerd"
 
 [ticket]
+# Open the interactive ticket reader.
+read = ["asanamate", "read", "{id}"]
 # Fresh ticket text and comments for new chats, as Markdown.
 show = ["asanamate", "show", "--format", "md", "{id}"]
 
 [comment]
+# Open the saved draft for review.
+review = ["asanamate", "read", "--comment", "{id}"]
 # Latest comment from someone else, for the sidebar's feedback watch.
 feedback = ["asanamate", "show", "--format", "feedback", "{id}"]
 # Save a comment draft (Markdown on stdin); asanamux never posts comments.

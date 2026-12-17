@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
 )
 
 func summaryOf(t *testing.T, width int) string {

@@ -3,7 +3,7 @@ package agentsrc
 import (
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 func TestParseRealLine(t *testing.T) {

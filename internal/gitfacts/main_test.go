@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gittest"
+	"github.com/sadmachine/asanamux/internal/gittest"
 )
 
 func TestMain(m *testing.M) {

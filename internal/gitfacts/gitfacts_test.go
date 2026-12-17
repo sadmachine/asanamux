@@ -7,8 +7,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gittest"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/gittest"
 )
 
 var (

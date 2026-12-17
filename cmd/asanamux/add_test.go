@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 func gitRepo(t *testing.T) string {

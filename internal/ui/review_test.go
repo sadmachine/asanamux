@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 func TestBuildRowsCommitsUnderOpenReview(t *testing.T) {

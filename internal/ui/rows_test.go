@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 func describe(rows []Row) string {

@@ -12,11 +12,11 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/agentsrc"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/review"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/agentsrc"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/review"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // line is one drawn sidebar line and the row it belongs to (-1 for none).
@@ -141,7 +141,7 @@ func (m *Model) emptyView(room int) string {
 	msg := []string{
 		bold.Render("No tickets yet"),
 		"",
-		muted.Width(w).Align(lipgloss.Center).Render("Hand one over from asanamate with the asanamux action, or run"),
+		muted.Width(w).Align(lipgloss.Center).Render("Send a ticket from your tracker or run"),
 		working.Render(truncate("asanamux add --id …", w)),
 	}
 	if m.filter != "" {

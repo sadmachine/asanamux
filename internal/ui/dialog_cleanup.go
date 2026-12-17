@@ -8,7 +8,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cleanup"
+	"github.com/sadmachine/asanamux/internal/cleanup"
 )
 
 type cleanupFoundMsg struct {

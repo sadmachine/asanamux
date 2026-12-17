@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
 
 // Profile returns the profile with the given name.

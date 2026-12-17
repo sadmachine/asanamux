@@ -9,8 +9,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
 )
 
 // Item is one commit in the review queue.

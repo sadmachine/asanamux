@@ -4,8 +4,8 @@ import (
 	"context"
 	"os"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
 // ensureSession creates the asanamux session when it is missing: the sidebar

@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cleanup"
+	"github.com/sadmachine/asanamux/internal/cleanup"
 )
 
 func cleanupModel(t *testing.T) *Model {

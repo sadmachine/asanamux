@@ -3,7 +3,7 @@ package ui
 import (
 	"testing"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/config"
 )
 
 func TestSymbolSetsFallBack(t *testing.T) {

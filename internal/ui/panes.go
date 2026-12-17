@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
 func owner(pane, value string) tmux.Option {

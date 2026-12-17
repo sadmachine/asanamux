@@ -5,7 +5,7 @@ package agentsrc
 import (
 	"strings"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/state"
 )
 
 // Agent states.

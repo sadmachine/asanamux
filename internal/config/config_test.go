@@ -237,3 +237,11 @@ feedback=[]`)); err == nil || !strings.Contains(err.Error(), "comment.feedback")
 		t.Fatalf("empty command: %v", err)
 	}
 }
+
+func TestReaderCommands(t *testing.T) {
+	for _, key := range []string{"ticket.read", "comment.review"} {
+		if _, err := Load(writeConfig(t, key+" = []")); err == nil || !strings.Contains(err.Error(), key+":") {
+			t.Fatalf("%s: got %v", key, err)
+		}
+	}
+}

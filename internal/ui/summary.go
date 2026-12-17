@@ -15,11 +15,11 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/chat"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/chat"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // summaryRefresh is how often a summary reads its ticket again.
@@ -434,7 +434,17 @@ func (d Deps) setupChecks(ctx context.Context) []setupCheck {
 		}
 	}
 	look("hunk", "hunk", "on PATH", "not on PATH; review needs it")
-	look("asanamate", "asanamate", "on PATH", "not on PATH; T and drafts need it")
+	var lastBin string
+	for _, command := range [][]string{d.Cfg.Ticket.Read, d.Cfg.Comment.Review} {
+		if len(command) == 0 {
+			continue
+		}
+		bin := cmdrun.Expand(command, nil)[0]
+		if bin != lastBin {
+			look(bin, bin, "available", "not found")
+			lastBin = bin
+		}
+	}
 	var agents []string
 	allOK := len(d.Cfg.Agent.Providers) > 0
 	for _, name := range slices.Sorted(maps.Keys(d.Cfg.Agent.Providers)) {

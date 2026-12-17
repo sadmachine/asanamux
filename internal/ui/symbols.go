@@ -7,7 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/config"
 )
 
 // symbolSet holds the sidebar and dialog glyphs for one font level. Every

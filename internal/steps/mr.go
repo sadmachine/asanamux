@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/gitfacts"
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/gitfacts"
 )
 
 func rejectedPush(res cmdrun.Result, branch string) bool {

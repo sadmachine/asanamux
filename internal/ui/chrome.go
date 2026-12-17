@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/state"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/tmux"
-	"github.com/sadmachine/asanamate/packages/asanamux/internal/workflow"
+	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/tmux"
+	"github.com/sadmachine/asanamux/internal/workflow"
 )
 
 // chrome is the tmux status line and pane titles the sidebar last set, so
