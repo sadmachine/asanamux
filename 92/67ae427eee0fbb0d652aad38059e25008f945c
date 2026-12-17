@@ -1,0 +1,168 @@
+internal/ui/model.go
+  s_85654e7e3b0453::t_1ecda493a21a85 17-24,570-573,575-580,582-583
+internal/ui/view.go
+  s_85654e7e3b0453::t_1ecda493a21a85 15-19,144
+internal/steps/steps_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-19
+internal/tmux/tmux_integration_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 12
+internal/ui/dialog_mr.go
+  s_85654e7e3b0453::t_1ecda493a21a85 13-17
+internal/prs/prs_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9
+internal/ui/steps.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-14
+cmd/asanamux/open.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7-8
+internal/ui/panes_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-12
+internal/ui/dialog_chat_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-12
+README.md
+  s_85654e7e3b0453::t_88b568997383ac 16,22,25,28-34,37-52,147,336-339,343-344,349-350
+  s_85654e7e3b0453::t_ac2a5c719e29ff 9-10
+internal/ui/description.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-12
+internal/ui/help_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9
+internal/chat/chat_integration_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 12-15
+CHANGELOG.md
+  s_85654e7e3b0453::t_88b568997383ac 1-113
+internal/review/review.go
+  s_85654e7e3b0453::t_1ecda493a21a85 12-13
+internal/ui/rows.go
+  s_85654e7e3b0453::t_1ecda493a21a85 4-7
+internal/chat/chat_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-14
+internal/agentsrc/agentsrc_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 6
+internal/prs/prs.go
+  s_85654e7e3b0453::t_1ecda493a21a85 14
+internal/config/config_test.go
+  s_85654e7e3b0453::t_861e25fc1f2891 243
+  s_85654e7e3b0453::t_70672d11205181 240-242,244-247
+internal/ui/panes.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7
+go.mod
+  s_85654e7e3b0453::t_1ecda493a21a85 1
+internal/steps/steps.go
+  s_85654e7e3b0453::t_1ecda493a21a85 22-29
+internal/ui/feedback.go
+  s_85654e7e3b0453::t_1ecda493a21a85 13-14
+cmd/asanamux/add_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 12-14
+internal/ui/review.go
+  s_85654e7e3b0453::t_1ecda493a21a85 12-16
+internal/ui/chrome.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-12
+examples/config.toml
+  s_85654e7e3b0453::t_1ecda493a21a85 10-11,16-17
+cmd/asanamux/add.go
+  s_85654e7e3b0453::t_1ecda493a21a85 14-16
+internal/steps/mr.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-12
+internal/ui/model_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 19-25,1038-1053
+  s_85654e7e3b0453::t_33ccc1d00114b6 1054-1055
+internal/config/profile_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7
+cmd/asanamux/main.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-14
+internal/review/review_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-11
+internal/ui/steps_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-13
+internal/chat/chat.go
+  s_85654e7e3b0453::t_1ecda493a21a85 16-19
+internal/ui/dialog_cleanup_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9
+internal/ui/dialog_mr_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-12
+internal/ui/symbols.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10
+internal/cleanup/cleanup_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-16
+internal/workflow/workflow_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8-12
+internal/agentsrc/agentsrc.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8
+internal/ui/refresh_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9-12
+internal/ui/summary_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11
+internal/workflow/workflow.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-14
+.gitignore
+  s_85654e7e3b0453::t_88b568997383ac 1-2
+internal/ui/dialog_chat.go
+  s_85654e7e3b0453::t_1ecda493a21a85 13-16
+staticcheck.conf
+  s_85654e7e3b0453::t_ac2a5c719e29ff 1-2
+internal/cleanup/cleanup.go
+  s_85654e7e3b0453::t_1ecda493a21a85 13-18
+internal/ui/dialog_cleanup.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11
+cmd/asanamux/open_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8-10
+internal/config/config.go
+  s_85654e7e3b0453::t_1ecda493a21a85 23-24,28-30,180-181,296-299,302-303
+  s_85654e7e3b0453::t_143bf8370f0684 300-301,304
+internal/gitfacts/gitfacts_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 10-11
+internal/ui/rows_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7-8
+internal/ui/refresh.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8-13
+internal/ui/review_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9-12
+internal/config/profile.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7
+internal/ui/dialog_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 9
+internal/gitfacts/gitfacts.go
+  s_85654e7e3b0453::t_1ecda493a21a85 14
+internal/ui/symbols_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 6
+internal/ui/summary.go
+  s_85654e7e3b0453::t_1ecda493a21a85 18-22,441-447
+  s_85654e7e3b0453::t_dcaed623208685 437-440
+internal/gitfacts/main_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 7
+internal/tmux/tmux.go
+  s_85654e7e3b0453::t_1ecda493a21a85 16
+internal/tmux/tmux_test.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8
+cmd/asanamux/ui.go
+  s_85654e7e3b0453::t_1ecda493a21a85 11-16
+cmd/asanamux/summary.go
+  s_85654e7e3b0453::t_1ecda493a21a85 8-13
+.github/scripts/require-ci.sh
+  s_85654e7e3b0453::t_d921b7ebdd8032 1-17
+.github/workflows/ci.yml
+  s_85654e7e3b0453::t_20ff67caa7975d 1,12-16,18,22-23,39
+.github/workflows/release.yml
+  s_85654e7e3b0453::t_fe8b552217106c 1-29
+.goreleaser.yaml
+  s_85654e7e3b0453::t_c4cd00acc057d0 1-20
+asanamux.tmux
+  s_85654e7e3b0453::t_2ecc516a0fd4dc 1-6
+scripts/test-plugin.sh
+  s_85654e7e3b0453::t_428e71abe44c4f 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9267ae427eee0fbb0d652aad38059e25008f945c",
+  "prompts": {},
+  "sessions": {
+    "s_85654e7e3b0453": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2850f-e7ed-7f93-a8b5-31498cf86690",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
