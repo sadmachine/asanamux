@@ -53,6 +53,7 @@ func TestChatDialogBuildsRequest(t *testing.T) {
 	}
 	press(m, "right") // kind: explore
 	press(m, "tab")
+	press(m, "tab") // model
 	press(m, "tab") // effort
 	if d.request().Effort != "medium" {
 		t.Fatalf("default effort: %+v", d.request())
@@ -72,6 +73,41 @@ func TestChatDialogBuildsRequest(t *testing.T) {
 	r := d.request()
 	if r.Effort != "high" || r.Kind != state.KindExplore || r.Extra != "look at nav" || r.Options["db"] || r.TicketID != "42" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestChatDialogModelsByProvider(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	cache := `{"models":[{"slug":"hidden","visibility":"hide"},{"slug":"visible","visibility":"list"}]}`
+	if err := os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(cache), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := chatModel(t)
+	m.st.LastModels = map[string]string{"claude": "opus", "codex": "retired"}
+	press(m, "c")
+	d := m.dialog.(*chatDialog)
+	if d.request().Model != "opus" {
+		t.Fatalf("saved Claude model: %+v", d.request())
+	}
+	press(m, "tab") // agent
+	press(m, "right")
+	if d.request().Model != "" {
+		t.Fatalf("missing model should use default: %+v", d.request())
+	}
+	press(m, "tab") // model
+	press(m, "right")
+	if r := d.request(); r.Provider != "codex" || r.Model != "visible" || !r.RememberModel || !strings.Contains(m.View().Content, "visible") {
+		t.Fatalf("Codex selection: %+v", r)
+	}
+	press(m, "up")
+	press(m, "left")
+	if d.request().Model != "opus" {
+		t.Fatalf("Claude selection changed: %+v", d.request())
+	}
+	press(m, "right")
+	if d.request().Model != "visible" {
+		t.Fatalf("Codex selection lost: %+v", d.request())
 	}
 }
 
@@ -127,6 +163,7 @@ func TestChatDialogEditsWrappedContext(t *testing.T) {
 	press(m, "c")
 	d := m.dialog.(*chatDialog)
 	press(m, "tab") // agent
+	press(m, "tab") // model
 	press(m, "tab") // effort
 	press(m, "tab") // extra context
 	m.View()
@@ -155,6 +192,7 @@ func TestChatDialogEditsPastedContext(t *testing.T) {
 	press(m, "tab")
 	press(m, "tab")
 	press(m, "tab")
+	press(m, "tab") // extra context
 	m.View()
 
 	// Keep display column four across a shorter line and a wide character.

@@ -130,7 +130,7 @@ func TestStartFixNeedsBranch(t *testing.T) {
 
 func TestStartExploreUsesRepo(t *testing.T) {
 	e := setup(t, state.Ticket{ID: "42", Branch: "fix/42"})
-	c, err := e.starter.Start(context.Background(), StartRequest{TicketID: "42", Kind: state.KindExplore, Provider: "codex", Effort: "high"})
+	c, err := e.starter.Start(context.Background(), StartRequest{TicketID: "42", Kind: state.KindExplore, Provider: "codex", Model: "test-model", RememberModel: true, Effort: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,12 +138,15 @@ func TestStartExploreUsesRepo(t *testing.T) {
 		t.Fatalf("%+v creates=%d", c, e.creates)
 	}
 	argv := e.respawn(t).Argv
-	if strings.Join(argv[len(argv)-3:], " ") != `codex -c model_reasoning_effort="high"` {
-		t.Fatalf("codex effort: %q", argv)
+	if strings.Join(argv[len(argv)-5:], " ") != `codex --model test-model -c model_reasoning_effort="high"` {
+		t.Fatalf("codex arguments: %q", argv)
 	}
 	st, err := e.starter.Store.Load()
 	if err != nil || st.LastEffort != "high" || st.Ticket("42").Chats[0].Effort != "high" {
 		t.Fatalf("saved effort: %+v, %v", st, err)
+	}
+	if st.LastModels["codex"] != "test-model" || st.Ticket("42").Chats[0].Model != "test-model" {
+		t.Fatalf("saved model: %+v", st)
 	}
 	if flagValue(argv, "-c", "") != e.repo {
 		t.Fatal("pane not started in repo")
@@ -267,13 +270,13 @@ func TestStartUnknownProvider(t *testing.T) {
 }
 
 func TestResume(t *testing.T) {
-	e := setup(t, state.Ticket{ID: "42", Chats: []state.Chat{{ID: "c1", Kind: "fix", Provider: "claude", Effort: "low", SessionID: "s-1", Dir: "/w", Pane: "%3"}}})
+	e := setup(t, state.Ticket{ID: "42", Chats: []state.Chat{{ID: "c1", Kind: "fix", Provider: "claude", Model: "opus", Effort: "low", SessionID: "s-1", Dir: "/w", Pane: "%3"}}})
 	c, err := e.starter.Resume(context.Background(), "42", "c1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	argv := e.respawn(t).Argv
-	if strings.Join(argv[len(argv)-5:], " ") != "claude --resume s-1 --effort low" || flagValue(argv, "-c", "") != "/w" || c.Pane != "%7" {
+	if strings.Join(argv[len(argv)-7:], " ") != "claude --resume s-1 --model opus --effort low" || flagValue(argv, "-c", "") != "/w" || c.Pane != "%7" {
 		t.Fatalf("%q %+v", argv, c)
 	}
 	s, _ := e.starter.Store.Load()
