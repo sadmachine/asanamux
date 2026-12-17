@@ -1,0 +1,35 @@
+CHANGELOG.md
+  s_63e4536c20c473::t_206fb07d23c457 25,77-80
+README.md
+  s_63e4536c20c473::t_2fa602011eb02f 156-157
+internal/config/config.go
+  s_63e4536c20c473::t_a5df3c97843d51 146,153
+internal/ui/chrome.go
+  s_63e4536c20c473::t_ee1efd7f3811d2 240
+internal/ui/feedback.go
+  s_63e4536c20c473::t_9451a102599288 4,56-59,76-85
+internal/ui/help.go
+  s_63e4536c20c473::t_3b9a1a9d6da59a 27-28
+internal/ui/model.go
+  s_63e4536c20c473::t_d531b34e4a0388 533-536
+internal/ui/refresh_test.go
+  s_63e4536c20c473::t_c4e335fa4db222 211-214
+internal/ui/summary.go
+  s_63e4536c20c473::t_3b77121c262530 235,239
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4bde6e8cac0a4bc534cdff085f8a93da9a962af0",
+  "prompts": {},
+  "sessions": {
+    "s_63e4536c20c473": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-79a294a5-3ee0-44da-b244-90cb90f93795",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
