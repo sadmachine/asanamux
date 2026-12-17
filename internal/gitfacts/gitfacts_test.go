@@ -81,14 +81,14 @@ func TestUnpushedCounts(t *testing.T) {
 	commit(t, root, "a")
 	commit(t, root, "b")
 	repos, _ := facts().Touched(context.Background(), root, "fix/1", "", nil)
-	if repos[0].Unpushed != 2 {
-		t.Fatalf("never pushed: %d", repos[0].Unpushed)
+	if len(repos[0].Unpushed) != 2 {
+		t.Fatalf("never pushed: %d", len(repos[0].Unpushed))
 	}
 	git(t, root, "push", "-q", "origin", "HEAD~1:refs/heads/fix/1")
 	git(t, root, "fetch", "-q", "origin")
 	repos, _ = facts().Touched(context.Background(), root, "fix/1", "", nil)
-	if repos[0].Unpushed != 1 {
-		t.Fatalf("one pushed: %d", repos[0].Unpushed)
+	if len(repos[0].Unpushed) != 1 {
+		t.Fatalf("one pushed: %d", len(repos[0].Unpushed))
 	}
 }
 

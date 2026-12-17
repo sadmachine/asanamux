@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -23,7 +22,8 @@ type Commit struct{ SHA, Subject string }
 type Repo struct {
 	Path, Rel string
 	Commits   []Commit
-	Unpushed  int
+	OriginTip string   // remote-tracking commit used to compute Unpushed
+	Unpushed  []string // exact commit IDs ahead of origin, or all ticket commits for a new branch
 }
 
 // Git reads facts by running git.
@@ -85,7 +85,7 @@ func (g Git) Touched(ctx context.Context, worktree, branch, base string, repos [
 		if !g.hasRef(ctx, path, local) {
 			continue
 		}
-		log, err := g.out(ctx, path, "log", "--reverse", "--format=%H%x09%s", base+".."+local, "--")
+		log, err := g.out(ctx, path, "log", "--reverse", "--topo-order", "--format=%H%x09%s", base+".."+local, "--")
 		if err != nil {
 			return out, err
 		}
@@ -100,13 +100,25 @@ func (g Git) Touched(ctx context.Context, worktree, branch, base string, repos [
 			continue
 		}
 		rel, _ := filepath.Rel(worktree, path)
-		repo := Repo{Path: path, Rel: filepath.ToSlash(rel), Commits: commits, Unpushed: len(commits)}
-		if remote := "refs/remotes/origin/" + branch; g.hasRef(ctx, path, remote) {
-			n, err := g.out(ctx, path, "rev-list", "--count", remote+".."+local)
+		repo := Repo{Path: path, Rel: filepath.ToSlash(rel), Commits: commits}
+		remote, err := g.git(ctx, path, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch)
+		if err != nil {
+			return out, err
+		}
+		switch remote.ExitCode {
+		case 0:
+			repo.OriginTip = strings.TrimSpace(remote.Stdout)
+			n, err := g.out(ctx, path, "rev-list", repo.OriginTip+".."+commits[len(commits)-1].SHA, "--")
 			if err != nil {
 				return out, err
 			}
-			repo.Unpushed, _ = strconv.Atoi(strings.TrimSpace(n))
+			repo.Unpushed = strings.Fields(n)
+		case 1:
+			for _, c := range commits {
+				repo.Unpushed = append(repo.Unpushed, c.SHA)
+			}
+		default:
+			return out, fmt.Errorf("cannot read origin/%s in %s", branch, path)
 		}
 		out = append(out, repo)
 	}
@@ -167,4 +179,15 @@ func WithLinked(repos []Repo, worktree string, links map[string]string) []Repo {
 		out = append(out, Repo{Path: filepath.Join(worktree, rel), Rel: rel})
 	}
 	return out
+}
+
+// Tips returns the last commit in each reverse topological log.
+func Tips(repos []Repo) map[string]string {
+	tips := make(map[string]string, len(repos))
+	for _, repo := range repos {
+		if n := len(repo.Commits); n > 0 {
+			tips[repo.Rel] = repo.Commits[n-1].SHA
+		}
+	}
+	return tips
 }

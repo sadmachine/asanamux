@@ -278,6 +278,11 @@ func (m *Model) attention(t *state.Ticket) attention {
 	if t.Draft {
 		return attention{glyph: viewing.Render(m.sym.draft), text: viewing.Render("comment draft ready"), action: "ticket"}
 	}
+	for _, s := range v.Steps {
+		if s.Key == v.Stage && s.Blocked != "" {
+			return attention{glyph: warn.Render(m.sym.pending), text: warn.Render(s.Key + " · " + s.Blocked), action: "next"}
+		}
+	}
 	if idle >= 0 && v.Group == workflow.NeedsYou {
 		c := t.Chats[idle]
 		state := m.agents[c.ID].State
@@ -290,7 +295,7 @@ func (m *Model) attention(t *state.Ticket) attention {
 		return attention{glyph: okStyle.Render(m.sym.done)}
 	}
 	for _, r := range v.Reasons {
-		if strings.Contains(r, "unpushed") {
+		if strings.Contains(r, "unpushed") && v.Stage == "" {
 			return attention{glyph: warn.Render(m.sym.states["waiting"]), text: warn.Render(r)}
 		}
 	}
@@ -437,9 +442,14 @@ func (m *Model) stepLook(t *state.Ticket, s workflow.StepView) (glyph, name, rig
 		glyph, name = muted.Render(m.sym.skipped), struck.Render(s.Key)
 	}
 	switch {
+	case s.FollowUp:
+		glyph = warn.Render(m.sym.states["unknown"])
+		right = warn.Render("follow-up")
 	case s.Type == config.StepReview && s.Status != workflow.Pending:
 		done, total := m.reviewed(t)
 		right = m.bar(done, total) + muted.Render(fmt.Sprintf(" %d/%d", done, total))
+	case s.Blocked != "":
+		right = warn.Render(s.Blocked)
 	case s.Detail != "":
 		right = muted.Render(s.Detail)
 	case right == "" && s.Type != config.StepChat && s.Status != workflow.Done:

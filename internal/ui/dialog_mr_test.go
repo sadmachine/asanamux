@@ -52,7 +52,7 @@ func TestMRFailureDetails(t *testing.T) {
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "p", Branch: "fix/42", Steps: map[string]state.StepState{"mr": step}})
 	m.width, m.height = 80, 14
 	m.deps.Cfg.Profiles = []config.Profile{{Name: "p", Steps: []config.Step{{Type: "mr", Targets: []string{"next", "release"}}}}}
-	m.repos = map[string][]gitfacts.Repo{"42": {{Path: "/w/site", Rel: "."}, {Path: "/w/site/vendor/x", Rel: "vendor/x"}}}
+	m.repos = map[string][]gitfacts.Repo{"42": {{Path: "/w/site", Rel: "."}, {Path: "/w/site/vendor/x", Rel: "vendor/x", Commits: []gitfacts.Commit{{SHA: "b"}}}}}
 	m.evaluate()
 	selectRow(t, m, StepRow, "mr")
 	press(m, "enter")
@@ -79,5 +79,18 @@ func TestMRFailureDetails(t *testing.T) {
 	press(m, "enter")
 	if view := ansi.Strip(m.View().Content); !strings.Contains(view, step.Detail) || !strings.Contains(view, "Only the summary") {
 		t.Fatal(view)
+	}
+}
+
+func TestClosedMRShowsFollowupTarget(t *testing.T) {
+	m, _ := stepModel(t, map[string]state.StepState{"mr": {Status: "done", Closed: true, Links: map[string]string{".": "old"}}})
+	m.deps.Cfg.Profiles[0].Steps = []config.Step{{Type: "mr", Targets: []string{"next"}}}
+	m.repos["42"] = []gitfacts.Repo{{Path: "/w/site", Rel: ".", Commits: []gitfacts.Commit{{SHA: "a"}}}}
+	m.evaluate()
+	selectRow(t, m, StepRow, "mr")
+	press(m, "n")
+	d, ok := m.dialog.(*mrDialog)
+	if !ok || !d.followup || len(d.repos) != 1 {
+		t.Fatalf("no follow-up dialog: %#v", m.dialog)
 	}
 }
