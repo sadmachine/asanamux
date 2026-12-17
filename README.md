@@ -108,7 +108,8 @@ ready or failed, a reply, a draft waiting, or done but unpushed), **Working**,
 stays pinned to the bottom of the sidebar and expands upward. It starts
 collapsed and holds tickets waiting for a merge or a background check
 such as release.
-Select the header and press `enter` to toggle it. Polling continues while
+**Waiting for feedback** starts expanded. Select either header and press
+`enter` to toggle it. Polling continues while
 collapsed. Failed checks and merge conflicts move to **Needs you**.
 
 Each ticket that is not done takes two lines: its title and the
@@ -140,7 +141,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
-| `←`/`→`, `h`/`l` | collapse or expand a ticket or the Waiting section. Expanding shows completed review commits. Collapse once to hide those commits, twice to fold the ticket |
+| `←`/`→`, `h`/`l` | collapse or expand a ticket, Waiting, or Waiting for feedback. Expanding shows completed review commits. Collapse once to hide those commits, twice to fold the ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |

@@ -174,9 +174,10 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 			style = okStyle.Render
 		case groupNames[workflow.WaitingFeedback]:
 			style = muted.Render
-		case groupNames[workflow.Waiting]:
+		}
+		if r.collapsible() {
 			prefix = working.Render(" +")
-			if m.waitingOpen {
+			if m.headerOpen(r) {
 				prefix = working.Render(" -")
 			}
 		}
