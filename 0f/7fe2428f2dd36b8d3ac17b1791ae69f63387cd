@@ -1,0 +1,21 @@
+internal/config/config_test.go
+  s_63e4536c20c473::t_85646975816c14 150,153
+examples/config.toml
+  s_63e4536c20c473::t_a43597bd8ff1bd 94-111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f7fe2428f2dd36b8d3ac17b1791ae69f63387cd",
+  "prompts": {},
+  "sessions": {
+    "s_63e4536c20c473": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-79a294a5-3ee0-44da-b244-90cb90f93795",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
