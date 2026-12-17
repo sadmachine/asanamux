@@ -1,0 +1,19 @@
+internal/ui/model.go
+  s_3196840bb6d15e::t_8db3f139da9d4e 138-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "44b39f838fc62fc695e96136e7e4794a61bc4c97",
+  "prompts": {},
+  "sessions": {
+    "s_3196840bb6d15e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a28541-eef3-7f90-a41f-5a4a9fa7fe7a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
