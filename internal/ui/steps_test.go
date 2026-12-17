@@ -148,6 +148,22 @@ func TestMarkDoneAndSkip(t *testing.T) {
 	}
 }
 
+func TestMarkAcknowledgesReply(t *testing.T) {
+	m, _ := stepModel(t, nil)
+	_, _ = m.deps.Store.Update(func(s *state.State) error {
+		s.Ticket("42").Feedback = &state.Feedback{CommentID: "c1", Reply: "Victoria"}
+		return nil
+	})
+	m.st, _ = m.deps.Store.Load()
+	m.evaluate()
+	selectRow(t, m, StepRow, "fix")
+	press(m, "x")
+	press(m, "d")
+	if s, _ := m.deps.Store.Load(); s.Ticket("42").Feedback != nil {
+		t.Fatalf("reply not acknowledged: %+v", s.Ticket("42").Feedback)
+	}
+}
+
 func TestDismissDraft(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Draft: true})

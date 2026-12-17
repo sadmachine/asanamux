@@ -212,11 +212,16 @@ func (m *Model) pollSteps(slow bool) tea.Cmd {
 }
 
 func (m *Model) setStepStatus(ticketID, key, status string) bool {
+	var seen *state.Feedback
+	if t := m.ticket(ticketID); t != nil {
+		seen = t.Feedback
+	}
 	st, err := m.deps.Store.Update(func(s *state.State) error {
 		t := s.Ticket(ticketID)
 		if t == nil {
 			return nil
 		}
+		t.AcknowledgeReply(seen)
 		if status == "" {
 			delete(t.Steps, key)
 			return nil

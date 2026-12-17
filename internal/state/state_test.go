@@ -122,3 +122,24 @@ func TestConcurrentUpdates(t *testing.T) {
 		t.Fatalf("got %d tickets", len(s.Tickets))
 	}
 }
+
+func TestAcknowledgeReply(t *testing.T) {
+	waiting := &Feedback{CommentID: "c1"}
+	replied := &Feedback{CommentID: "c1", Reply: "Victoria"}
+	for _, tc := range []struct {
+		name      string
+		now, seen *Feedback
+		cleared   bool
+	}{
+		{"seen reply", replied, &Feedback{CommentID: "c1", Reply: "Victoria"}, true},
+		{"reply arrived after seen", replied, waiting, false},
+		{"still waiting", waiting, waiting, false},
+		{"nothing seen", replied, nil, false},
+	} {
+		tk := Ticket{Feedback: tc.now}
+		tk.AcknowledgeReply(tc.seen)
+		if (tk.Feedback == nil) != tc.cleared {
+			t.Errorf("%s: feedback %+v", tc.name, tk.Feedback)
+		}
+	}
+}

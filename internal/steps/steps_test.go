@@ -275,6 +275,20 @@ func TestDraftStartClearsOldFile(t *testing.T) {
 	}
 }
 
+func TestStartAcknowledgesReply(t *testing.T) {
+	e := setup(t)
+	_, _ = e.r.Store.Update(func(s *state.State) error {
+		s.Ticket("42").Feedback = &state.Feedback{CommentID: "c1", Reply: "Victoria"}
+		return nil
+	})
+	if _, err := e.r.Start(context.Background(), "42", "dev push", ""); err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := e.r.Store.Load(); s.Ticket("42").Feedback != nil {
+		t.Fatalf("reply not acknowledged: %+v", s.Ticket("42").Feedback)
+	}
+}
+
 func TestAutoStepStarts(t *testing.T) {
 	e := setup(t)
 	_, _ = e.r.Store.Update(func(s *state.State) error {
