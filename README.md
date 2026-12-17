@@ -80,8 +80,8 @@ last four digits of its ID, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
 with the key that answers it. An expanded ticket lists its steps as a
 tree; each chat sits under the step named after its kind, other chats
-follow under `chats`, and an open review lists its commits, the next one
-to read marked.
+follow under `chats`, and an open review lists each commit with its repo name
+and marks the next one to read.
 
 | Key | Action |
 | --- | --- |

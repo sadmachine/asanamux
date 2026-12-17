@@ -424,8 +424,8 @@ func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...str
 	return m.sym.states["unknown"], "running", muted.Render
 }
 
-// renderCommit is a commit's review mark and subject, with the change it
-// belongs to at the right. The next commit to review stands out.
+// renderCommit is a commit's review mark and subject, with the repo name
+// at the right. The next commit to review stands out.
 func (m *Model) renderCommit(r Row) (string, string) {
 	repo, _ := m.commit(r.TicketID, r.SHA)
 	subject := ""
@@ -435,7 +435,7 @@ func (m *Model) renderCommit(r Row) (string, string) {
 		}
 	}
 	t := m.ticket(r.TicketID)
-	right := muted.Render(m.repoLabel(t, repo.Rel))
+	right := muted.Render(repoName(t, repo.Rel))
 	switch {
 	case slices.Contains(t.Reviewed, r.SHA):
 		return okStyle.Render(m.sym.done) + " " + struck.Render(subject), right
@@ -455,14 +455,18 @@ func (m *Model) nextCommit(t *state.Ticket) string {
 	return ""
 }
 
-// repoLabel names a touched repo by its profile label, else its path; the
-// worktree itself is named for the ticket's repo.
+// repoLabel describes the change using the profile's label when available.
 func (m *Model) repoLabel(t *state.Ticket, rel string) string {
 	for _, l := range m.deps.profile(*t).Labels {
 		if ok, _ := filepath.Match(l.Path, rel); ok {
 			return l.Label
 		}
 	}
+	return repoName(t, rel)
+}
+
+// repoName uses the original repo name for the worktree root.
+func repoName(t *state.Ticket, rel string) string {
 	if rel == "." || rel == "" {
 		if t.Repo == "" {
 			return ""

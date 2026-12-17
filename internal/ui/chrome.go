@@ -168,7 +168,7 @@ func (m *Model) crumb() string {
 		}
 	case CommitRow:
 		repo, _ := m.commit(t.ID, r.SHA)
-		parts = append(parts, tmuxText(m.repoLabel(t, repo.Rel)), tc("fg=magenta", r.SHA[:min(7, len(r.SHA))]))
+		parts = append(parts, tmuxText(repoName(t, repo.Rel)), tc("fg=magenta", r.SHA[:min(7, len(r.SHA))]))
 	}
 	return strings.Join(parts, sep)
 }
@@ -254,10 +254,10 @@ func (m *Model) paneTitle(pane string) string {
 			}
 		}
 		if h := m.hunk[t.ID]; h.pane == pane {
-			label := m.repoLabel(t, ".")
+			label := repoName(t, ".")
 			for _, r := range m.repos[t.ID] {
 				if r.Path == h.repo {
-					label = m.repoLabel(t, r.Rel)
+					label = repoName(t, r.Rel)
 				}
 			}
 			return head(t) + sep + "review" + sep + tt("fg=magenta", "Hunk "+label) + " " + tt("fg=magenta", h.sha[:min(7, len(h.sha))]) + " " + right(t.Branch)
