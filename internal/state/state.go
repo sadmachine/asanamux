@@ -68,6 +68,9 @@ type StepState struct {
 	Started time.Time `json:"started,omitzero"`
 	// Links holds merge request URLs by repo path relative to the worktree.
 	Links map[string]string `json:"links,omitempty"`
+	// MRTarget and MROutput describe the last failed creation attempt.
+	MRTarget string `json:"mr_target,omitempty"`
+	MROutput string `json:"mr_output,omitempty"`
 	// Closed distinguishes provider-confirmed closure from older versions
 	// that marked the step done as soon as the requests were created.
 	Closed bool `json:"closed,omitempty"`

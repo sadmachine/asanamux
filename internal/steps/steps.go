@@ -4,15 +4,20 @@ package steps
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/chat"
 	"github.com/sadmachine/asanamate/packages/asanamux/internal/cmdrun"
@@ -316,6 +321,31 @@ func (r Runner) check(ctx context.Context, t state.Ticket, s config.Step, cur st
 	return cur, nil, nil
 }
 
+// Git errors can echo remote credentials. Keep terminal escapes out of
+// saved output and retain the tail where Git prints its final diagnosis.
+var remoteCredentials = regexp.MustCompile(`(?i)(https?://)[^/\s@]+@`)
+
+func mrText(raw string) string {
+	text := strings.Map(func(r rune) rune {
+		switch r {
+		case '\r':
+			return '\n'
+		case '\t':
+			return ' '
+		}
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, ansi.Strip(raw))
+	text = remoteCredentials.ReplaceAllString(strings.TrimSpace(text), "${1}[redacted]@")
+	const limit = 8192
+	if len(text) > limit {
+		text = "… earlier output omitted …\n" + strings.ToValidUTF8(text[len(text)-limit:], "")
+	}
+	return text
+}
+
 // mr opens a merge request from the ticket branch to target in every
 // touched repo. Repos that already have one are skipped, so a retry only
 // creates the missing ones.
@@ -327,7 +357,7 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 	for k, v := range tk.t.Steps[s.Key()].Links {
 		links[k] = v
 	}
-	var failures []string
+	var failures, reports []string
 	for _, repo := range tk.repos {
 		if links[repo.Rel] != "" {
 			continue
@@ -339,17 +369,36 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 			Env:  StepEnv(tk.t, tk.repos, tk.labels, map[string]string{"ASANAMUX_TARGET": target}),
 		})
 		cancel()
-		if err == nil && res.ExitCode != 0 {
-			err = errors.New(strings.SplitN(strings.TrimSpace(res.Stderr), "\n", 2)[0])
-		}
-		if err != nil {
-			failures = append(failures, repo.Rel+": "+err.Error())
-			continue
-		}
 		lines := strings.Split(strings.TrimSpace(res.Stdout), "\n")
 		link := strings.TrimSpace(lines[len(lines)-1])
-		if link == "" {
-			failures = append(failures, repo.Rel+": create returned no merge request URL")
+		if err != nil || res.ExitCode != 0 || link == "" {
+			reason := "create returned no merge request URL"
+			if err != nil {
+				reason = mrText(err.Error())
+			} else if res.ExitCode != 0 {
+				reason = fmt.Sprintf("exit %d", res.ExitCode)
+			}
+			report := repo.Rel + " · " + reason
+			stdout, stderr := mrText(res.Stdout), mrText(res.Stderr)
+			if stdout != "" {
+				report += "\nstdout:\n" + stdout
+			}
+			if stderr != "" {
+				report += "\nstderr:\n" + stderr
+			}
+			// Git prints the destination before the rejection.
+			summary := reason
+			if res.ExitCode != 0 && err == nil {
+				for line := range strings.SplitSeq(cmp.Or(stderr, stdout), "\n") {
+					line = strings.TrimSpace(line)
+					if line != "" && !strings.HasPrefix(line, "To ") {
+						summary = line
+						break
+					}
+				}
+			}
+			failures = append(failures, repo.Rel+": "+ansi.Truncate(summary, 120, "…"))
+			reports = append(reports, report)
 			continue
 		}
 		links[repo.Rel] = link
@@ -357,6 +406,7 @@ func (r Runner) mr(ctx context.Context, tk ticket, s config.Step, target string)
 	next := state.StepState{Status: state.StatusRunning, Started: time.Now(), Links: links}
 	if len(failures) > 0 {
 		next.Status, next.Detail = state.StatusFailed, strings.Join(failures, "; ")
+		next.MRTarget, next.MROutput = target, strings.Join(reports, "\n\n")
 	}
 	if err := r.setStep(tk.t.ID, s.Key(), next, nil); err != nil {
 		return err

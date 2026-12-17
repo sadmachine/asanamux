@@ -101,14 +101,19 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 	return m.refresh()
 }
 
-// showStep shows a running command's pane, else the step's newest chat,
+// showStep opens failed MR diagnostics, shows a running command's pane, else the step's newest chat,
 // or falls back to the summary. It never starts a step: that is the next
 // action's job.
 func (m *Model) showStep(r Row) (tea.Cmd, bool) {
-	if _, _, ok := m.stepView(r.TicketID, r.StepKey); !ok {
+	sv, cfg, ok := m.stepView(r.TicketID, r.StepKey)
+	if !ok {
 		return nil, false
 	}
 	t := m.ticket(r.TicketID)
+	if cfg.Type == config.StepMR && sv.Status == workflow.Failed {
+		m.openMRFailure(t, cfg)
+		return nil, true
+	}
 	if p := t.Steps[r.StepKey].Pane; p != "" && m.alive(p) || p != "" && m.panes[p].Dead {
 		m.showFocused(p)
 		return nil, true
