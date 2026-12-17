@@ -174,6 +174,12 @@ func (m *Model) rebuild() {
 	if old < len(m.rows) {
 		cur = m.rows[old]
 	}
+	m.rebuildAt(cur)
+}
+
+// rebuildAt reveals the requested row when it is present.
+func (m *Model) rebuildAt(cur Row) {
+	old := m.cursor
 	tickets := m.matching()
 	m.rows = buildRows(tickets, m.views, m.expanded, m.repos, cur.TicketID, m.waitingOpen)
 	for i, r := range m.rows {
@@ -292,6 +298,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
+		m.selectPending()
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}
@@ -343,6 +350,35 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.key(msg.String())
 	}
 	return m, nil
+}
+
+// selectPending runs only in the sidebar. Leave dialogs undisturbed and
+// never clear a newer request that arrived while gathering this snapshot.
+func (m *Model) selectPending() {
+	id := m.st.PendingSelection
+	if id == "" || m.dialog != nil {
+		return
+	}
+	st, err := m.deps.Store.Update(func(s *state.State) error {
+		if s.PendingSelection == id {
+			s.PendingSelection = ""
+		}
+		return nil
+	})
+	if m.fail(err) || st.PendingSelection != "" {
+		return
+	}
+	m.st.PendingSelection = ""
+	if t := st.Ticket(id); t == nil || t.Archived {
+		return
+	}
+	if m.filter != "" && !slices.ContainsFunc(m.matching(), func(t state.Ticket) bool { return t.ID == id }) {
+		m.filter = ""
+	}
+	if m.views[id].Group == workflow.Waiting {
+		m.waitingOpen = true
+	}
+	m.rebuildAt(Row{Kind: TicketRow, TicketID: id})
 }
 
 // animate keeps the working glyphs moving while anything works.

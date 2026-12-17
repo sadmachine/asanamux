@@ -991,3 +991,47 @@ func TestSidebarFoldsTreeWithoutShiftingNextTicket(t *testing.T) {
 		press(m, "j")
 	}
 }
+
+func TestPendingSelectionSwitchesOnce(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%3": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Title: "First"}, state.Ticket{ID: "2", Chats: []state.Chat{{ID: "live", Pane: "%3"}}})
+	m.filter = "First"
+	m.rebuild()
+	_, err := m.deps.Store.Update(func(s *state.State) error { s.PendingSelection = "2"; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	refresh := func() { m.Update(m.deps.snapshot(context.Background(), false, nil)) }
+	press(m, "/")
+	refresh()
+	if m.active != "1" {
+		t.Fatal("switched during filter dialog")
+	}
+	press(m, "esc")
+	refresh()
+	if row, _ := m.selected(); row.Kind != TicketRow || row.TicketID != "2" || m.active != "2" || m.shown != "%3" || m.filter != "" {
+		t.Fatalf("row=%+v active=%q shown=%q filter=%q", row, m.active, m.shown, m.filter)
+	}
+	press(m, "{")
+	refresh()
+	if m.active != "1" {
+		t.Fatal("refresh overrode manual selection")
+	}
+}
+
+func TestStaleSnapshotPreservesNewerSelection(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1"}, state.Ticket{ID: "2"})
+	m.st.PendingSelection = "2"
+	_, err := m.deps.Store.Update(func(s *state.State) error { s.PendingSelection = "1"; return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.selectPending()
+	s, err := m.deps.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row, _ := m.selected(); row.TicketID != "1" || s.PendingSelection != "1" {
+		t.Fatalf("row=%+v pending=%q", row, s.PendingSelection)
+	}
+}
