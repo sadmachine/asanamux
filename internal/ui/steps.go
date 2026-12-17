@@ -14,8 +14,9 @@ import (
 )
 
 type stepStartedMsg struct {
-	pane string
-	err  error
+	ticketID string
+	pane     string
+	err      error
 }
 
 type pollMsg struct {
@@ -86,7 +87,7 @@ func (m *Model) startStep(ticketID, key, target string) tea.Cmd {
 	r := m.stepRunner()
 	return func() tea.Msg {
 		pane, err := r.Start(context.Background(), ticketID, key, target)
-		return stepStartedMsg{pane, err}
+		return stepStartedMsg{ticketID, pane, err}
 	}
 }
 
@@ -97,7 +98,7 @@ func (m *Model) stepStarted(msg stepStartedMsg) tea.Cmd {
 	m.status = ""
 	if msg.pane != "" {
 		m.panes[msg.pane] = paneAlive
-		m.showFocused(msg.pane)
+		m.startedPane(msg.ticketID, msg.pane)
 	}
 	return m.refresh()
 }
@@ -237,7 +238,7 @@ func (m *Model) openFinishChatDialog(ticketID, key string) {
 
 func (d *finishChatDialog) title() string { return "Finish " + d.key }
 
-func (d *finishChatDialog) render(width int, sym symbolSet) string {
+func (d *finishChatDialog) render(width, height int, sym symbolSet) string {
 	question := "Mark " + d.key + " done"
 	if d.next != "" {
 		question += " and start " + d.next
@@ -278,7 +279,7 @@ func (d *markDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *markDialog) title() string { return "Mark " + d.key }
 
-func (d *markDialog) render(width int, sym symbolSet) string {
+func (d *markDialog) render(width, height int, sym symbolSet) string {
 	now := "Now " + d.status + "."
 	return muted.Render(now) + "\n\n" + keyHints(sym, "d", "done", "s", "skip", "c", "let asanamux decide", "esc", "cancel")
 }

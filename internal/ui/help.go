@@ -17,6 +17,8 @@ type action struct {
 
 // actions lists every configurable action in help order.
 var actions = []action{
+	{name: "prev_ticket", group: "Move", help: "previous ticket"},
+	{name: "next_ticket", group: "Move", help: "next ticket"},
 	{name: "top", group: "Move", help: "first row"},
 	{name: "bottom", group: "Move", help: "last row"},
 	{name: "filter", group: "Move", help: "filter tickets"},
@@ -32,6 +34,7 @@ var actions = []action{
 	{name: "reviewed", group: "Review", help: "mark reviewed", rows: []RowKind{CommitRow}},
 	{name: "next_commit", group: "Review", help: "next commit", rows: []RowKind{CommitRow}},
 	{name: "prev_commit", group: "Review", help: "previous commit", rows: []RowKind{CommitRow}},
+	{name: "description", group: "Review", help: "expand commit description"},
 	{name: "note", group: "Review", help: "note to fix chat", rows: []RowKind{CommitRow}},
 	{name: "cleanup", group: "Session", help: "clean worktrees"},
 	{name: "reload", group: "Session", help: "reload asanamux"},
@@ -118,7 +121,7 @@ func legend(sym symbolSet) helpGroup {
 	}}
 }
 
-func (d *helpDialog) render(width int, sym symbolSet) string {
+func (d *helpDialog) render(width, height int, sym symbolSet) string {
 	groups := append(append([]helpGroup{}, d.groups...), legend(sym))
 	draw := func(g helpGroup) string {
 		var b strings.Builder

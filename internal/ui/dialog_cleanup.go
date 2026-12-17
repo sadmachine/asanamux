@@ -167,7 +167,7 @@ func (d *cleanupDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *cleanupDialog) title() string { return "Remove merged worktrees" }
 
-func (d *cleanupDialog) render(width int, sym symbolSet) string {
+func (d *cleanupDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(muted.Render("Clean, and merged in every repo") + "\n\n")
 	for i, c := range d.cands {
@@ -224,7 +224,7 @@ func (d *archiveDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 
 func (d *archiveDialog) title() string { return "Archive " + strings.TrimPrefix(shortID(d.id), "·") }
 
-func (d *archiveDialog) render(width int, sym symbolSet) string {
+func (d *archiveDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder
 	b.WriteString(bold.Render(truncate(d.name, width)) + "\n\n")
 	var closes []string
