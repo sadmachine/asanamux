@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -210,11 +211,14 @@ func TestFocusKeyCanBeTurnedOff(t *testing.T) {
 // A config that gives another action the key of an action added later keeps
 // loading; the later action loses that default key.
 func TestLateActionsYieldTheirKeys(t *testing.T) {
-	c, err := Load(writeConfig(t, "[keys]\narchive = [\"g\", \"{\", \"+\"]\nnext = [\"T\", \"}\"]\n"))
+	if got := Default().Keys["last_ticket"]; !slices.Equal(got, []string{"tab"}) {
+		t.Fatalf("last_ticket default %v", got)
+	}
+	c, err := Load(writeConfig(t, "[keys]\narchive = [\"g\", \"{\", \"+\"]\nnext = [\"T\", \"}\", \"tab\"]\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []string{"top", "ticket", "prev_ticket", "next_ticket", "description"} {
+	for _, action := range []string{"top", "ticket", "prev_ticket", "next_ticket", "description", "last_ticket"} {
 		if len(c.Keys[action]) != 0 {
 			t.Fatalf("%s kept default keys: %v", action, c.Keys[action])
 		}

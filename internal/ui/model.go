@@ -21,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/prs"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/status"
 	"github.com/sadmachine/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamux/internal/workflow"
 )
@@ -51,6 +52,7 @@ type Model struct {
 	st          state.State
 	views       map[string]workflow.View
 	repos       map[string][]gitfacts.Repo
+	dirty       map[string]bool // tickets whose worktree has uncommitted changes
 	agents      map[string]agentsrc.Row
 	prs         []prs.PR
 	panes       map[string]tmux.PaneInfo
@@ -60,6 +62,7 @@ type Model struct {
 	expanded    map[string]bool
 	filter      string          // shows only tickets whose title or ID holds it
 	active      string          // ticket owning the visible panes
+	previous    string          // the ticket active before it, for last_ticket
 	shown       string          // pane in the work slot
 	reader      tmux.WindowPane // excludes saved draft editors
 	description tmux.WindowPane
@@ -100,6 +103,20 @@ type Model struct {
 	selBg string
 	// chrome is the tmux status line and pane titles last set.
 	chrome chrome
+	// server is the tmux server ID; prev is the status file found at
+	// startup (prevOK when it read cleanly).
+	server string
+	prev   status.File
+	prevOK bool
+	// restarted is set when tmux restarted since the previous status, until
+	// the first snapshot offers to resume the chats that were running.
+	restarted bool
+	// since is when each ticket's sinceKey last changed.
+	since    map[string]time.Time
+	sinceKey map[string]string
+	// published is the last status written, at publishedAt.
+	published   status.File
+	publishedAt time.Time
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -119,11 +136,12 @@ func New(d Deps) *Model {
 		d.Now = time.Now
 	}
 	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, closed: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
-		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40, selBg: selDark}
+		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, since: map[string]time.Time{}, sinceKey: map[string]string{}, width: 36, height: 40, selBg: selDark}
 }
 
 // Init starts the refresh loop. The first snapshot identifies the visible panes.
 func (m *Model) Init() tea.Cmd {
+	m.loadStatus()
 	return tea.Batch(m.refresh(), tea.RequestBackgroundColor)
 }
 
@@ -154,7 +172,7 @@ func (m *Model) refresh() tea.Cmd {
 // apply takes in a refresh's results and rebuilds the rows, keeping the
 // cursor on the same row.
 func (m *Model) apply(s snapshotMsg) {
-	m.st, m.repos, m.agents, m.prs = s.state, s.repos, s.agents, s.prs
+	m.st, m.repos, m.dirty, m.agents, m.prs = s.state, s.repos, s.dirty, s.agents, s.prs
 	if s.panes != nil {
 		m.panes = s.panes
 		m.syncDescription()
@@ -327,7 +345,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
+		m.offerResume()
 		m.selectPending()
+		next := m.selectNext()
+		m.publishStatus()
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}
@@ -335,7 +356,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.slow {
 			inbox = m.refreshInbox()
 		}
-		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox)
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, next)
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -433,6 +454,12 @@ func (m *Model) selectPending() {
 	if t := st.Ticket(id); t == nil || t.Archived {
 		return
 	}
+	m.reveal(id)
+}
+
+// reveal selects ticket id, clearing a filter that hides it and opening its
+// section.
+func (m *Model) reveal(id string) {
 	if m.filter != "" && !slices.ContainsFunc(m.matching(), func(t state.Ticket) bool { return t.ID == id }) {
 		m.filter = ""
 	}
@@ -442,6 +469,35 @@ func (m *Model) selectPending() {
 		delete(m.closed, groupNames[g])
 	}
 	m.rebuildAt(Row{Kind: TicketRow, TicketID: id})
+}
+
+// selectNext answers `asanamux next` once no dialog is open: it shows the
+// Needs-you ticket after the active one, wrapping around.
+func (m *Model) selectNext() tea.Cmd {
+	if !m.st.PendingNext || m.dialog != nil {
+		return nil
+	}
+	_, err := m.deps.Store.Update(func(s *state.State) error { s.PendingNext = false; return nil })
+	if m.fail(err) {
+		return nil
+	}
+	m.st.PendingNext = false
+	var needs []string
+	for _, t := range m.st.Tickets {
+		if !t.Archived && m.views[t.ID].Group == workflow.NeedsYou {
+			needs = append(needs, t.ID)
+		}
+	}
+	if len(needs) == 0 {
+		m.status = "Nothing needs you"
+		return nil
+	}
+	id := needs[(slices.Index(needs, m.active)+1)%len(needs)]
+	m.reveal(id)
+	if id != m.active {
+		m.switchTicket(id)
+	}
+	return m.show(Row{Kind: TicketRow, TicketID: id})
 }
 
 // animate keeps the working glyphs moving while anything works.
@@ -525,11 +581,22 @@ func (m *Model) key(k string) tea.Cmd {
 		return tea.Quit
 	}
 	m.status = ""
-	switch m.action(k) {
+	return m.runAction(m.action(k))
+}
+
+// runAction runs the sidebar action named name.
+func (m *Model) runAction(name string) tea.Cmd {
+	switch name {
 	case "prev_ticket":
 		m.moveTicket(-1)
 	case "next_ticket":
 		m.moveTicket(1)
+	case "last_ticket":
+		if t := m.ticket(m.previous); t == nil || t.Archived {
+			m.status = "No previous ticket"
+		} else {
+			m.reveal(m.previous)
+		}
 	case "top":
 		m.cursor = 0
 		m.move(0)
@@ -576,7 +643,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "description":
 		m.expandDescription()
 	case "review", "reviewed", "next_commit", "prev_commit", "note":
-		return m.reviewKey(m.action(k))
+		return m.reviewKey(name)
 	case "next":
 		if r, ok := m.selected(); ok {
 			return m.nextStep(r)
@@ -606,6 +673,8 @@ func (m *Model) key(k string) tea.Cmd {
 		return m.findCleanup(true)
 	case "help":
 		m.openHelp()
+	case "palette":
+		m.openPalette()
 	case "reload":
 		return m.reload()
 	case "quit":
@@ -734,7 +803,7 @@ func (m *Model) openTicket(id string, comment bool) error {
 	if err != nil {
 		return err
 	}
-	title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
+	title := " " + titleText(strings.TrimPrefix(ShortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
 	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title}}
 	if park {
 		opts = append(opts, owner(pane, "split/"+id), tmux.Option{Flags: "-p", Target: pane, Name: "remain-on-exit", Value: "off"})

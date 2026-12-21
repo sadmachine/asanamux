@@ -131,6 +131,21 @@ func (g Git) Clean(ctx context.Context, repo string) (bool, error) {
 	return strings.TrimSpace(s) == "", err
 }
 
+// Dirty reports whether the worktree or any repo the patterns match under
+// it has uncommitted changes. A missing worktree has none.
+func (g Git) Dirty(ctx context.Context, worktree string, repos []string) (bool, error) {
+	if _, err := os.Stat(worktree); err != nil {
+		return false, nil
+	}
+	for _, path := range g.Candidates(worktree, repos) {
+		clean, err := g.Clean(ctx, path)
+		if err != nil || !clean {
+			return err == nil, err
+		}
+	}
+	return false, nil
+}
+
 // Fetch updates repo's origin remote-tracking refs.
 func (g Git) Fetch(ctx context.Context, repo string) error {
 	_, err := g.out(ctx, repo, "fetch", "-q", "origin")

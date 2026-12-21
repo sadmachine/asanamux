@@ -230,7 +230,7 @@ func (d *archiveDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (d *archiveDialog) title() string { return "Archive " + strings.TrimPrefix(shortID(d.id), "·") }
+func (d *archiveDialog) title() string { return "Archive " + strings.TrimPrefix(ShortID(d.id), "·") }
 
 func (d *archiveDialog) render(width, height int, sym symbolSet) string {
 	var b strings.Builder

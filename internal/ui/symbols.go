@@ -22,6 +22,7 @@ type symbolSet struct {
 	marker                   string // the selection bar at a sidebar row's left
 	gutter                   string // the section bar at an unselected row's left
 	draft                    string // a ticket with a comment draft waiting
+	dirty                    string // a ticket whose worktree has uncommitted changes
 	rule, sectionRule        string // ticket and section dividers
 	branch, last, pipe       string // tree lines: a child, the last child, a line past a child
 	full, empty              string // the cells of a pipeline bar
@@ -34,16 +35,16 @@ type symbolSet struct {
 // ascii, which defines everything. The sets follow asanamate's.
 var (
 	asciiSymbols = symbolSet{waiting: ":", pending: "o", ready: ">", done: "x", skipped: "-", failed: "!", open: "o", next: "*",
-		spin: []string{"|", "/", "-", "\\"}, cursor: ">", marker: ">", gutter: "|", draft: "*", rule: "-", sectionRule: "=",
+		spin: []string{"|", "/", "-", "\\"}, cursor: ">", marker: ">", gutter: "|", draft: "*", dirty: "*", rule: "-", sectionRule: "=",
 		branch: "|-", last: "`-", pipe: "|", full: "#", empty: ".", enter: "enter", border: lipgloss.ASCIIBorder(),
 		states: map[string]string{"waiting": "!", "working": "~", "completed": "+", "idle": "o", "unknown": "?", "stopped": "."}}
 	unicodeSymbols = asciiSymbols.with(symbolSet{waiting: "◷", pending: "○", ready: "▶", done: "✓", skipped: "–", failed: "✖", open: "□", next: "◆",
-		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, cursor: "▶", marker: "▌", gutter: "┃", draft: "✎", rule: "─", sectionRule: "━",
+		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, cursor: "▶", marker: "▌", gutter: "┃", draft: "✎", dirty: "±", rule: "─", sectionRule: "━",
 		branch: "├─", last: "└─", pipe: "│", full: "▰", empty: "▱", enter: "↵", border: lipgloss.RoundedBorder(),
 		states: map[string]string{"waiting": "⚠", "working": "◐", "completed": "●", "idle": "○", "unknown": "?", "stopped": "◌"}})
 	// Nerd Font (Font Awesome) glyphs; needs a Nerd Font.
 	nerdSymbols = unicodeSymbols.with(symbolSet{waiting: "", pending: "", ready: "", done: "", skipped: "", failed: "",
-		open: "", next: "", draft: "",
+		open: "", next: "", draft: "", dirty: "",
 		states: map[string]string{"waiting": "", "completed": "", "idle": "", "unknown": "", "stopped": ""}})
 )
 
@@ -63,7 +64,7 @@ func (s symbolSet) with(o symbolSet) symbolSet {
 		s.spin = o.spin
 	}
 	s.cursor, s.marker, s.draft, s.rule = cmp.Or(o.cursor, s.cursor), cmp.Or(o.marker, s.marker), cmp.Or(o.draft, s.draft), cmp.Or(o.rule, s.rule)
-	s.gutter = cmp.Or(o.gutter, s.gutter)
+	s.gutter, s.dirty = cmp.Or(o.gutter, s.gutter), cmp.Or(o.dirty, s.dirty)
 	s.sectionRule = cmp.Or(o.sectionRule, s.sectionRule)
 	s.branch, s.last, s.pipe = cmp.Or(o.branch, s.branch), cmp.Or(o.last, s.last), cmp.Or(o.pipe, s.pipe)
 	s.full, s.empty, s.enter = cmp.Or(o.full, s.full), cmp.Or(o.empty, s.empty), cmp.Or(o.enter, s.enter)

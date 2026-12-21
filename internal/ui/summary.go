@@ -195,7 +195,7 @@ func (s *Summary) stepNote(t *state.Ticket, sv workflow.StepView) string {
 		return sv.Blocked
 	case sv.Status == workflow.Running:
 		if at := t.Steps[sv.Key].Started; !at.IsZero() {
-			return "running · " + age(m.deps.Now().Sub(at))
+			return "running · " + Age(m.deps.Now().Sub(at))
 		}
 		return "running"
 	case sv.Type == config.StepMR && sv.Status == workflow.Failed:
@@ -257,7 +257,14 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 func (s *Summary) reposCard(t *state.Ticket) string {
 	m := s.m
 	repos := m.repos[t.ID]
+	dirty := ""
+	if m.dirty[t.ID] {
+		dirty = "\n" + warn.Render("uncommitted changes")
+	}
 	if len(repos) == 0 {
+		if dirty != "" {
+			return "Repos" + dirty
+		}
 		return ""
 	}
 	nameW := 4
@@ -274,7 +281,7 @@ func (s *Summary) reposCard(t *state.Ticket) string {
 		}
 		fmt.Fprintf(&b, "\n%-*s  %-7d  %s  %s", nameW, r.Rel, len(r.Commits), unpushed, viewing.Render(m.repoLabel(t, r.Rel)))
 	}
-	return b.String()
+	return b.String() + dirty
 }
 
 func (s *Summary) commitsCard(t *state.Ticket) string {
@@ -331,7 +338,7 @@ func (s *Summary) chatsCard(t *state.Ticket) string {
 		marker, word, style := m.chatStatus(c)
 		when := ""
 		if !c.Created.IsZero() {
-			when = " · " + age(m.deps.Now().Sub(c.Created))
+			when = " · " + Age(m.deps.Now().Sub(c.Created))
 		}
 		fmt.Fprintf(&b, "\n%s %s %s%s", style(marker), bold.Render(chatName(c)), style(word), muted.Render(" · "+c.Kind+when))
 		if c.Dir != "" {
@@ -372,7 +379,7 @@ func (s *Summary) ticketCard(t *state.Ticket) string {
 	kv := func(k, v string) string { return muted.Render(fmt.Sprintf("%-9s", k)) + v }
 	lines := []string{"Ticket"}
 	if !t.Added.IsZero() {
-		lines = append(lines, kv("Added", t.Added.Local().Format("Jan 2")+muted.Render(" · "+age(m.deps.Now().Sub(t.Added))+" ago")))
+		lines = append(lines, kv("Added", t.Added.Local().Format("Jan 2")+muted.Render(" · "+Age(m.deps.Now().Sub(t.Added))+" ago")))
 	}
 	if t.ContextFile != "" {
 		lines = append(lines, kv("Context", filepath.Base(t.ContextFile)))

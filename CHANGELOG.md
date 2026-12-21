@@ -4,6 +4,31 @@
 
 ### New
 
+**Pick up after a tmux restart.** When tmux restarts, the sidebar offers to
+resume the chats that were running before.
+
+**Run any sidebar action by name.** Press `:` to open the command palette,
+type part of an action, and press `enter` to run it.
+
+**Toggle between two tickets.** Press `tab` in the sidebar to return to the
+ticket you had open before; press it again to go back.
+
+**Jump to the ticket that needs you from anywhere.** `asanamux next`
+switches to asanamux and shows the next Needs-you ticket. Set
+`@asanamux-next-key` to bind it in tmux, and add `@asanamux-needs` to your
+own status line to see the count.
+
+**Check tickets from any shell.** `asanamux status` lists each open
+ticket's group, age, and reason. Add `--json` for scripts.
+
+**See how long tickets have needed you.** Needs-you rows show the time
+since their reason last changed, such as `3h`, beside their key. The sidebar also
+publishes every ticket's status to `status.json` next to `state.json`.
+
+**See uncommitted work in asanamux.** A `±` before a ticket's ID means its
+worktree or a nested repo has uncommitted changes. The ticket summary's
+Repos card says so too.
+
 **Open asanamux from tmux.** Install the TPM plugin and press prefix then `a`.
 
 **Choose your ticket reader and draft editor.** Set `ticket.read` and `comment.review` in config.

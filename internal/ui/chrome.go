@@ -17,8 +17,12 @@ import (
 type chrome struct {
 	setup       bool
 	left, right string
+	needs       string            // the @asanamux-needs value last set
 	titles      map[string]string // pane -> title
 }
+
+// needsOption holds the Needs-you count for users' own status lines.
+const needsOption = "@asanamux-needs"
 
 // titleOption holds a pane's title, drawn in its top border.
 const titleOption = "@asanamux-title"
@@ -65,6 +69,11 @@ func (m *Model) syncChrome() {
 	if right != m.chrome.right {
 		opts = append(opts, tmux.Option{Target: tmux.Main, Name: "status-right", Value: right})
 	}
+	// Global, so users can show it in any session's status line.
+	needs := fmt.Sprint(m.groupCounts()[workflow.NeedsYou])
+	if needs != m.chrome.needs {
+		opts = append(opts, tmux.Option{Flags: "-g", Name: needsOption, Value: needs})
+	}
 	titles := map[string]string{m.deps.SidebarPane: m.sidebarTitle()}
 	if m.shown != "" {
 		titles[m.shown] = m.paneTitle(m.shown)
@@ -78,7 +87,7 @@ func (m *Model) syncChrome() {
 		return
 	}
 	if !m.fail(m.deps.Tmux.SetOptions(ctx, opts...)) {
-		m.chrome.left, m.chrome.right = left, right
+		m.chrome.left, m.chrome.right, m.chrome.needs = left, right, needs
 		if m.chrome.titles == nil {
 			m.chrome.titles = map[string]string{}
 		}
@@ -163,7 +172,7 @@ func (m *Model) crumb() string {
 		return ""
 	}
 	sep := tc("fg=colour8", " › ")
-	parts := []string{tmuxText(strings.TrimPrefix(shortID(t.ID), "·"))}
+	parts := []string{tmuxText(strings.TrimPrefix(ShortID(t.ID), "·"))}
 	switch r.Kind {
 	case TicketRow:
 		parts = append(parts, tmuxText(truncate(t.Title, 40)))
@@ -261,7 +270,7 @@ func (m *Model) hints() [][2]string {
 func (m *Model) paneTitle(pane string) string {
 	sep := tt("fg=colour8", " › ")
 	head := func(t *state.Ticket) string {
-		return " " + titleText(strings.TrimPrefix(shortID(t.ID), "·")+" "+t.Title)
+		return " " + titleText(strings.TrimPrefix(ShortID(t.ID), "·")+" "+t.Title)
 	}
 	right := func(s string) string { return "#[align=right]" + tt("dim", s) + " " }
 	for i := range m.st.Tickets {

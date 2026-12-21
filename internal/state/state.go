@@ -18,6 +18,7 @@ import (
 type State struct {
 	Version          int               `json:"version"`
 	PendingSelection string            `json:"pending_selection,omitempty"` // consumed once by the sidebar
+	PendingNext      bool              `json:"pending_next,omitempty"`      // asks the sidebar for the next Needs-you ticket
 	LastProvider     string            `json:"last_provider,omitempty"`
 	LastModels       map[string]string `json:"last_models,omitempty"`
 	LastEffort       string            `json:"last_effort,omitempty"`
@@ -117,6 +118,25 @@ func (s *State) Ticket(id string) *Ticket {
 		}
 	}
 	return nil
+}
+
+// ForgetPanes clears the chat and step panes of open tickets. Call it when
+// the tmux server has restarted: pane IDs start over with each server, so
+// the stored ones could name unrelated new panes.
+func (s *State) ForgetPanes() {
+	for i := range s.Tickets {
+		t := &s.Tickets[i]
+		if t.Archived {
+			continue
+		}
+		for j := range t.Chats {
+			t.Chats[j].Pane = ""
+		}
+		for key, step := range t.Steps {
+			step.Pane = ""
+			t.Steps[key] = step
+		}
+	}
 }
 
 // Store reads and writes state under Dir.

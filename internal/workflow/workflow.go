@@ -39,6 +39,11 @@ const (
 	DoneGroup
 )
 
+// Key names the group in published status, such as "needs_you".
+func (g Group) Key() string {
+	return [...]string{"needs_you", "working", "waiting", "waiting_feedback", "done"}[g]
+}
+
 // Facts are what asanamux read about a ticket. Agents is keyed by chat ID.
 type Facts struct {
 	Repos  []gitfacts.Repo

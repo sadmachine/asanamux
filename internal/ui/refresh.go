@@ -28,6 +28,7 @@ type snapshotMsg struct {
 	state  state.State
 	panes  map[string]tmux.PaneInfo
 	repos  map[string][]gitfacts.Repo
+	dirty  map[string]bool         // tickets whose worktree has uncommitted changes
 	agents map[string]agentsrc.Row // by chat ID
 	prs    []prs.PR
 	slow   bool
@@ -49,7 +50,7 @@ func (d Deps) ticketSnapshot(ctx context.Context, id string) snapshotMsg {
 
 // read is a snapshot of every ticket, or of only the one named.
 func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string) snapshotMsg {
-	msg := snapshotMsg{repos: map[string][]gitfacts.Repo{}, agents: map[string]agentsrc.Row{}, prs: prevPRs, slow: slow}
+	msg := snapshotMsg{repos: map[string][]gitfacts.Repo{}, dirty: map[string]bool{}, agents: map[string]agentsrc.Row{}, prs: prevPRs, slow: slow}
 	fail := func(what string, err error) {
 		if err != nil {
 			msg.errs = append(msg.errs, what+": "+err.Error())
@@ -93,10 +94,16 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 		if slow && t.Feedback != nil && t.Feedback.Reply == "" {
 			fail(t.ID+" feedback", d.checkFeedback(ctx, t))
 		}
-		if t.Worktree == "" || t.Branch == "" {
+		if t.Worktree == "" {
 			continue
 		}
 		p := d.profile(*t)
+		dirty, err := d.Git.Dirty(ctx, t.Worktree, p.Repos)
+		fail(t.ID+" dirty", err)
+		msg.dirty[t.ID] = dirty
+		if t.Branch == "" {
+			continue
+		}
 		repos, err := d.Git.Touched(ctx, t.Worktree, t.Branch, p.Base, p.Repos)
 		fail(t.ID, err)
 		msg.repos[t.ID] = repos

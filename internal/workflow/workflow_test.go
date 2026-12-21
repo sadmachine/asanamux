@@ -230,3 +230,12 @@ func TestNewTipReopensDevPushWithoutLosingMR(t *testing.T) {
 		t.Fatal(v)
 	}
 }
+
+func TestGroupKey(t *testing.T) {
+	want := map[Group]string{NeedsYou: "needs_you", Working: "working", Waiting: "waiting", WaitingFeedback: "waiting_feedback", DoneGroup: "done"}
+	for g, key := range want {
+		if got := g.Key(); got != key {
+			t.Errorf("%d.Key() = %q, want %q", g, got, key)
+		}
+	}
+}

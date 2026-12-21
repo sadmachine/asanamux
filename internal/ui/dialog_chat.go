@@ -45,7 +45,7 @@ type handoffNote struct {
 }
 
 func newChatDialog(t state.Ticket, p config.Profile, providers map[string]config.Provider, st state.State, note handoffNote) *chatDialog {
-	d := &chatDialog{ticketID: t.ID, heading: "New chat · " + strings.TrimPrefix(shortID(t.ID), "·") + " " + t.Title,
+	d := &chatDialog{ticketID: t.ID, heading: "New chat · " + strings.TrimPrefix(ShortID(t.ID), "·") + " " + t.Title,
 		branch: t.Branch, repo: filepath.Base(t.Repo), profile: p, last: st.LastProvider, models: map[string]*modelPicker{},
 		kinds: []string{state.KindFix, state.KindExplore}, extra: textField{multiline: true},
 		options: p.Options, values: map[string]bool{}, handoffInfo: note.info}
@@ -346,7 +346,7 @@ func (m *Model) openChatDialog(id string) {
 				n := strings.Count(strings.TrimRight(string(data), "\n"), "\n") + 1
 				when := "just now"
 				if d := m.deps.Now().Sub(info.ModTime()); d >= time.Minute {
-					when = age(d) + " ago"
+					when = Age(d) + " ago"
 				}
 				note.info = workflow.Count(n, "line") + " · " + when
 			}

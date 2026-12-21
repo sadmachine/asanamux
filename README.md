@@ -50,6 +50,25 @@ Choose another key before loading the plugin if `a` is already bound.
 TPM manages the binding. Install and update the CLI separately.
 Without TPM, add `run-shell '/absolute/path/to/asanamux.tmux'` instead.
 
+To jump to the next ticket that needs you from any session, also set
+`@asanamux-next-key` before the plugin loads. It has no default:
+
+```tmux
+set -g @asanamux-next-key 'N'
+```
+
+Prefix then `N` runs `asanamux next`. Each press shows the next Needs-you
+ticket after the current one, wrapping around, and switches to the
+asanamux session. When nothing needs you, tmux says so and stays put.
+
+The sidebar keeps the Needs-you count in the global `@asanamux-needs`
+option. Show it in your own status line; tmux treats 0 as false, so it
+hides when nothing needs you:
+
+```tmux
+set -g status-right '#{?@asanamux-needs,⚑ #{@asanamux-needs} ,}%H:%M'
+```
+
 ## Use
 
 ```sh
@@ -79,6 +98,19 @@ repo = true
 command = 'asanamux add --select --id "$ASANAMATE_GID" --title "$ASANAMATE_TITLE" --url "$ASANAMATE_URL" --branch "$ASANAMATE_BRANCH" --repo "$ASANAMATE_REPO" --context-file "$ASANAMATE_TICKET_MD" && asanamux'
 ```
 
+`asanamux status` prints each open ticket's group, how long it has held
+its reason, its short ID, title, and reason, from the `status.json` the
+sidebar publishes. Name ticket IDs to show only those. When the file is
+more than two minutes old, the table starts with a note that the sidebar
+is not running. With no file yet, it exits 1.
+
+`asanamux status --json` prints the file itself for scripts: `version`,
+`updated_at`, `server` (the tmux server), `counts` by group (`needs_you`,
+`working`, `waiting`, `waiting_feedback`, `done`), and `tickets`, each
+with `id`, `title`, `url`, `branch`, `group`, `stage`, `reason`, `since`,
+`dirty`, and `chats` (`id`, `provider`, `live`). Check `updated_at`
+yourself to judge whether it is current.
+
 The `asanamux` session has the sidebar on the left and the work pane on
 the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
@@ -93,7 +125,7 @@ passes through.
 
 A ticket with nothing of its own to show opens its summary card: its
 steps left to right, what to do next and the sidebar key for it, and
-cards for its repos, commits and their review, handoff note, chats, merge
+cards for its repos and any uncommitted changes, commits and their review, handoff note, chats, merge
 requests, and ticket details. With no ticket selected, the work pane
 welcomes you with a check of the tools asanamux runs.
 
@@ -134,9 +166,13 @@ Every other section starts expanded. Select any section header and press
 `enter` to toggle it. Polling continues while collapsed. Failed checks and merge conflicts move to **Needs you**.
 
 Each ticket that is not done takes two lines: its title and the
-last four digits of its ID, then a bar with one cell per step and why the
+last four digits of its ID, marked `±` when its worktree or a nested
+repo has uncommitted changes, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
-with the key that answers it. Working chats show their age on the right.
+with the key that answers it. Needs-you tickets show on the right, before
+that key, how long they have waited for the same reason, such as `3h`;
+the time survives sidebar reloads. Working chats show their age on the
+right.
 A thin line separates tickets within each group.
 
 The selected ticket shows its tree while you move through its rows.
@@ -154,6 +190,12 @@ splits open side by side with the commit description below the work pane.
 Manually closed splits stay closed. Pane links survive sidebar reloads
 for the life of the tmux server.
 
+When the tmux server restarts, asanamux forgets the old pane links, since
+the new server reuses their IDs. It then lists the chats that were running
+before the restart and can resume, and asks whether to resume them:
+`enter` resumes them all, `esc` skips. Running command steps fail as
+"pane closed before it finished", as when their pane closes.
+
 If no saved work pane is available, the sidebar shows the chat needing
 attention, then the newest live chat, or the ticket summary. Browsing
 keeps focus in the sidebar and never starts or resumes a chat.
@@ -162,6 +204,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
+| `tab` | return to the ticket you had open before this one; press again to go back |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket or a section. Expanding shows completed review commits. Collapse once to hide those commits, twice to fold the ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
@@ -182,6 +225,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
 | `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
+| `:` | open the command palette: type part of an action's name or description, choose it with `↑`/`↓`, and press `enter` to run it; actions that do not work on the selected row are dimmed |
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
@@ -222,11 +266,11 @@ During review, Hunk shows the subject. The description appears below the diff
 and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
 for commits without a body. Press `+` in the sidebar to read the full message.
 
-Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `last_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
-`cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
+`cleanup`, `archive`, `reload`, `palette`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `last_ticket`, `palette`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 
@@ -412,5 +456,6 @@ for `mr`, `ASANAMUX_TARGET`.
 
 `$XDG_STATE_HOME/asanamux/` (default `~/.local/state`): `state.json`
 with tickets, chats, steps, and reviewed commits, plus each ticket's
-prompts, context, handoff note, and draft under `tickets/<id>/`. Files
-are private to you.
+prompts, context, handoff note, and draft under `tickets/<id>/`. The
+sidebar also publishes each ticket's group, reason, and age to
+`status.json` (see `asanamux status`). Files are private to you.

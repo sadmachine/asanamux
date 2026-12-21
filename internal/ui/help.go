@@ -19,6 +19,7 @@ type action struct {
 var actions = []action{
 	{name: "prev_ticket", group: "Move", help: "previous ticket"},
 	{name: "next_ticket", group: "Move", help: "next ticket"},
+	{name: "last_ticket", group: "Move", help: "last ticket"},
 	{name: "top", group: "Move", help: "first row"},
 	{name: "bottom", group: "Move", help: "last row"},
 	{name: "filter", group: "Move", help: "filter tickets"},
@@ -40,6 +41,7 @@ var actions = []action{
 	{name: "note", group: "Review", help: "note to fix chat", rows: []RowKind{CommitRow}},
 	{name: "cleanup", group: "Session", help: "clean worktrees"},
 	{name: "reload", group: "Session", help: "reload asanamux"},
+	{name: "palette", group: "Session", help: "command palette"},
 	{name: "help", group: "Session", help: "these keys"},
 	{name: "quit", group: "Session", help: "detach"},
 }

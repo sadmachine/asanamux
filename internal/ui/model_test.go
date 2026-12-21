@@ -21,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/config"
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/status"
 	"github.com/sadmachine/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamux/internal/workflow"
 )
@@ -36,6 +37,7 @@ type fakeTmux struct {
 	hunks    map[string]string // Hunk window pane -> repo
 	summary  map[string]bool   // panes marked as summaries
 	checkErr string            // stderr of a failing `asanamux check`
+	server   string            // the tmux server ID display-message reports
 	next     int
 	calls    []string
 }
@@ -72,6 +74,8 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 		return cmdrun.Result{ExitCode: 1, Stderr: f.checkErr}, nil
 	case c.Argv[0] != "tmux":
 		return cmdrun.Result{}, nil
+	case c.Argv[1] == "display-message" && c.Argv[len(c.Argv)-1] == "#{pid}:#{start_time}":
+		return cmdrun.Result{Stdout: f.server + "\n"}, nil
 	case c.Argv[1] == "list-panes" && c.Argv[2] == "-t":
 		var b strings.Builder
 		for _, id := range slices.Sorted(maps.Keys(f.panes)) {
@@ -1162,5 +1166,355 @@ func TestInboxScrollAndFailedRefresh(t *testing.T) {
 	view := ansi.Strip(m.View().Content)
 	if !strings.Contains(strings.Split(view, "\n")[0], "INBOX") || !strings.Contains(view, "Ticket 9") || !strings.Contains(view, "lookup failed") {
 		t.Fatal(view)
+	}
+}
+
+// A ticket whose worktree has uncommitted changes shows the dirty mark
+// before its ID.
+func TestDirtyMarkerOnTicketRow(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	head := func() string { return strings.TrimRight(ansi.Strip(m.renderTicket("1", " ", false)[0]), " ") }
+	if strings.HasSuffix(head(), "* 1") {
+		t.Fatalf("clean ticket marked: %q", head())
+	}
+	m.dirty = map[string]bool{"1": true}
+	if !strings.HasSuffix(head(), "* 1") {
+		t.Fatalf("dirty ticket not marked: %q", head())
+	}
+}
+
+var statusNow = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+
+// statusModel has one ticket that needs the user, at a fixed time.
+func statusModel(t *testing.T) (*Model, *time.Time) {
+	t.Helper()
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	now := statusNow
+	m.deps.Now = func() time.Time { return now }
+	m.width = 80
+	return m, &now
+}
+
+func refreshStatus(m *Model) {
+	m.Update(m.deps.snapshot(context.Background(), false, nil))
+}
+
+func readStatus(t *testing.T, m *Model) status.File {
+	t.Helper()
+	f, ok, err := status.Read(m.deps.Store.Dir)
+	if err != nil || !ok {
+		t.Fatalf("status: ok=%v err=%v", ok, err)
+	}
+	return f
+}
+
+func TestPublishStatusWritesFile(t *testing.T) {
+	m, _ := statusModel(t)
+	refreshStatus(m)
+	f := readStatus(t, m)
+	tk := f.Ticket("1")
+	if f.Counts["needs_you"] != 1 || tk == nil || tk.Group != "needs_you" || tk.Reason == "" || !tk.Since.Equal(statusNow) {
+		t.Fatalf("%+v", f)
+	}
+	if strings.Contains(tk.Reason, "\x1b") {
+		t.Fatalf("reason keeps ANSI: %q", tk.Reason)
+	}
+}
+
+func TestPublishStatusThrottles(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	path := filepath.Join(m.deps.Store.Dir, "status.json")
+	before, _ := os.Stat(path)
+	*now = now.Add(30 * time.Second)
+	refreshStatus(m)
+	after, _ := os.Stat(path)
+	if !after.ModTime().Equal(before.ModTime()) || !readStatus(t, m).UpdatedAt.Equal(statusNow) {
+		t.Fatal("unchanged status rewritten within a minute")
+	}
+	*now = now.Add(31 * time.Second)
+	refreshStatus(m)
+	if !readStatus(t, m).UpdatedAt.Equal(*now) {
+		t.Fatal("status not rewritten after a minute")
+	}
+}
+
+// A reload keeps a ticket's age while its reason stays the same.
+func TestSinceSurvivesRestart(t *testing.T) {
+	m, _ := statusModel(t)
+	refreshStatus(m)
+	prev := readStatus(t, m)
+	prev.Tickets[0].Since = statusNow.Add(-3 * time.Hour)
+	if err := status.Write(m.deps.Store.Dir, prev); err != nil {
+		t.Fatal(err)
+	}
+	m2 := New(m.deps)
+	m2.Init()
+	m2.width = 80
+	refreshStatus(m2)
+	if got := readStatus(t, m2).Ticket("1").Since; !got.Equal(statusNow.Add(-3 * time.Hour)) {
+		t.Fatalf("since %v", got)
+	}
+	if line := ansi.Strip(m2.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
+		t.Fatalf("no age in %q", line)
+	}
+}
+
+func TestSinceResetsOnReasonChange(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	*now = now.Add(time.Hour)
+	if _, err := m.deps.Store.Update(func(s *state.State) error { s.Ticket("1").Draft = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	refreshStatus(m)
+	if got := m.since["1"]; !got.Equal(*now) {
+		t.Fatalf("since %v, want %v", got, *now)
+	}
+}
+
+// A corrupt status file is ignored at startup and replaced by the next write.
+func TestCorruptStatusIgnored(t *testing.T) {
+	m, _ := statusModel(t)
+	if err := os.WriteFile(filepath.Join(m.deps.Store.Dir, "status.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m2 := New(m.deps)
+	m2.Init()
+	if m2.prevOK {
+		t.Fatal("corrupt file read as a previous status")
+	}
+	refreshStatus(m2)
+	readStatus(t, m2)
+}
+
+// Only Needs-you rows show how long they have waited.
+func TestAgeOnlyOnNeedsYou(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	*now = now.Add(3 * time.Hour)
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
+		t.Fatalf("needs-you row without age: %q", line)
+	}
+	v := m.views["1"]
+	v.Group = workflow.Working
+	m.views["1"] = v
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); strings.Contains(line, "3h") {
+		t.Fatalf("working row with age: %q", line)
+	}
+}
+
+// The sidebar publishes the Needs-you count as a global tmux option, set
+// only when it changes.
+func TestGlobalNeedsOption(t *testing.T) {
+	ft := &fakeTmux{}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	sets := func() int {
+		n := 0
+		for _, c := range ft.called("tmux ") {
+			if strings.Contains(c, "set-option -g @asanamux-needs ") {
+				n++
+			}
+		}
+		return n
+	}
+	refreshStatus(m)
+	if !slices.ContainsFunc(ft.called("tmux "), func(c string) bool { return strings.Contains(c, "set-option -g @asanamux-needs 1") }) {
+		t.Fatalf("needs count not set: %v", ft.called("tmux "))
+	}
+	before := sets()
+	refreshStatus(m)
+	if sets() != before {
+		t.Fatal("unchanged count set again")
+	}
+}
+
+// needsModel has three tickets that need the user, the first active.
+func needsModel(t *testing.T) *Model {
+	t.Helper()
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"},
+		state.Ticket{ID: "2", Title: "Two", Profile: "default"}, state.Ticket{ID: "3", Title: "Three", Profile: "default"})
+	m.evaluate()
+	return m
+}
+
+func askNext(t *testing.T, m *Model) {
+	t.Helper()
+	if _, err := m.deps.Store.Update(func(s *state.State) error { s.PendingNext = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	refreshStatus(m)
+}
+
+func pendingNext(t *testing.T, m *Model) bool {
+	t.Helper()
+	s, err := m.deps.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.PendingNext
+}
+
+func TestSelectNextCycles(t *testing.T) {
+	m := needsModel(t)
+	if m.active != "1" {
+		t.Fatalf("active %q", m.active)
+	}
+	for _, want := range []string{"2", "3", "1"} {
+		askNext(t, m)
+		if row, _ := m.selected(); row.TicketID != want || m.active != want || pendingNext(t, m) {
+			t.Fatalf("want %s: row=%+v active=%q", want, row, m.active)
+		}
+	}
+}
+
+func TestSelectNextRevealsHidden(t *testing.T) {
+	m := needsModel(t)
+	m.filter = "zzz"
+	m.closed["Needs you"] = true
+	m.rebuild()
+	askNext(t, m)
+	if row, _ := m.selected(); row.TicketID != "2" || m.filter != "" || m.closed["Needs you"] {
+		t.Fatalf("row=%+v filter=%q closed=%v", row, m.filter, m.closed)
+	}
+}
+
+func TestSelectNextWaitsForDialog(t *testing.T) {
+	m := needsModel(t)
+	m.openHelp()
+	askNext(t, m)
+	if !pendingNext(t, m) || m.active != "1" {
+		t.Fatal("next applied while a dialog was open")
+	}
+	press(m, "esc")
+	refreshStatus(m)
+	if pendingNext(t, m) || m.active != "2" {
+		t.Fatalf("next not applied after the dialog closed: active=%q", m.active)
+	}
+}
+
+func TestSelectNextNothing(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	askNext(t, m)
+	if m.status != "Nothing needs you" || pendingNext(t, m) {
+		t.Fatalf("status=%q", m.status)
+	}
+}
+
+// tab toggles between the active ticket and the one before it.
+func TestLastTicketToggles(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"}, state.Ticket{ID: "2", Title: "B"})
+	press(m, "}")
+	for _, want := range []string{"1", "2"} {
+		press(m, "tab")
+		if row, _ := m.selected(); row.TicketID != want || m.active != want {
+			t.Fatalf("want %s: row=%+v active=%q", want, row, m.active)
+		}
+	}
+}
+
+func TestLastTicketArchived(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"}, state.Ticket{ID: "2", Title: "B"})
+	press(m, "}")
+	m.st.Ticket("1").Archived = true
+	m.evaluate()
+	press(m, "tab")
+	if row, _ := m.selected(); row.TicketID != "2" || m.status != "No previous ticket" {
+		t.Fatalf("row=%+v status=%q", row, m.status)
+	}
+}
+
+func TestLastTicketNoneYet(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"})
+	press(m, "tab")
+	if m.status != "No previous ticket" {
+		t.Fatalf("status %q", m.status)
+	}
+}
+
+// restartModel starts a sidebar on tmux server "2:2" whose ticket has a
+// chat that was live under the previous server, prevServer ("" for no
+// previous status file).
+func restartModel(t *testing.T, prevServer string, c state.Chat) *Model {
+	t.Helper()
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}, server: "2:2"}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Repo: t.TempDir(), Chats: []state.Chat{c}})
+	m.deps.Cfg.Agent.Providers = map[string]config.Provider{"claude": {Command: []string{"claude"}, Resume: []string{"claude", "--resume", "{session_id}"}}}
+	if prevServer != "" {
+		prev := status.File{Server: prevServer, Tickets: []status.Ticket{{ID: "42", Chats: []status.Chat{{ID: c.ID, Provider: c.Provider, Live: true}}}}}
+		if err := status.Write(m.deps.Store.Dir, prev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Init()
+	refreshStatus(m)
+	return m
+}
+
+func storedPane(t *testing.T, m *Model) string {
+	t.Helper()
+	s, err := m.deps.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Ticket("42").Chats[0].Pane
+}
+
+func TestResumeOfferAfterRestart(t *testing.T) {
+	m := restartModel(t, "1:1", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude", Dir: t.TempDir()})
+	d, ok := m.dialog.(*resumeDialog)
+	if !ok || len(d.chats) != 1 || storedPane(t, m) != "" {
+		t.Fatalf("dialog %T %+v, pane %q", m.dialog, d, storedPane(t, m))
+	}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.dialog != nil || cmd == nil {
+		t.Fatalf("dialog %T, cmd %v", m.dialog, cmd)
+	}
+	msgs := []tea.Msg{cmd()}
+	if batch, ok := msgs[0].(tea.BatchMsg); ok {
+		msgs = nil
+		for _, c := range batch {
+			msgs = append(msgs, c())
+		}
+	}
+	if started, ok := msgs[0].(chatStartedMsg); !ok || started.err != nil || started.chat.ID != "c1" {
+		t.Fatalf("msg %+v", msgs[0])
+	}
+	if got := readStatus(t, m).Server; got != "2:2" {
+		t.Fatalf("server %q", got)
+	}
+}
+
+func TestNoResumeOfferSameServer(t *testing.T) {
+	m := restartModel(t, "2:2", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "%9" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+func TestNoResumeOfferWithoutPrevious(t *testing.T) {
+	m := restartModel(t, "", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "%9" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+// A chat that cannot resume is not offered, but its stale pane is cleared.
+func TestResumeSkipsUnresumable(t *testing.T) {
+	m := restartModel(t, "1:1", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+// The age stays in sight on a default-width sidebar, where long reasons
+// are cut.
+func TestNeedsYouAgeFitsNarrowSidebar(t *testing.T) {
+	m, now := statusModel(t)
+	m.width = 36
+	refreshStatus(m)
+	*now = now.Add(3 * time.Hour)
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
+		t.Fatalf("age cut from %q", line)
 	}
 }

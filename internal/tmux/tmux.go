@@ -287,6 +287,19 @@ func (c Client) Zoom(ctx context.Context, pane string, on bool) error {
 	return err
 }
 
+// ServerID names this tmux server run as "pid:start_time". Pane IDs repeat
+// across server runs, so a different ID means stored panes are stale.
+func (c Client) ServerID(ctx context.Context) (string, error) {
+	out, err := c.tmux(ctx, nil, "display-message", "-p", "#{pid}:#{start_time}")
+	return strings.TrimSpace(out), err
+}
+
+// Message shows text in the status line of the current client.
+func (c Client) Message(ctx context.Context, text string) error {
+	_, err := c.tmux(ctx, nil, "display-message", text)
+	return err
+}
+
 // Detach detaches the client showing the asanamux session.
 func (c Client) Detach(ctx context.Context) error {
 	_, err := c.tmux(ctx, nil, "detach-client", "-s", Main)

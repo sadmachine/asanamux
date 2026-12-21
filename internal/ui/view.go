@@ -222,7 +222,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 		head := mark + fg.Render(prefix) + band.Render(" "+strings.ToUpper(r.Text)+" "+count+" ") + " "
 		return []string{head + fg.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
 	case CandidateRow:
-		return []string{mark + " " + muted.Render(shortID(r.Text)) + " " + r.candidate.Title}
+		return []string{mark + " " + muted.Render(ShortID(r.Text)) + " " + r.candidate.Title}
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:
@@ -289,7 +289,7 @@ func (m *Model) attention(t *state.Ticket) attention {
 		if f.Reply != "" {
 			return attention{glyph: warn.Render(m.sym.draft), text: warn.Render("Reply from " + f.Reply), action: "ticket"}
 		}
-		return attention{glyph: muted.Render(m.sym.draft), text: muted.Render("Waiting " + age(m.deps.Now().Sub(f.Since))), action: "feedback"}
+		return attention{glyph: muted.Render(m.sym.draft), text: muted.Render("Waiting " + Age(m.deps.Now().Sub(f.Since))), action: "feedback"}
 	}
 	for _, s := range v.Steps {
 		if s.MRFailed() {
@@ -374,7 +374,7 @@ func (m *Model) workingAttention(t *state.Ticket, v workflow.View) attention {
 			glyph, status := m.runningStep(s)
 			text := working.Render(s.Key + " " + status)
 			if at := t.Steps[s.Key].Started; !at.IsZero() {
-				text += muted.Render(" · " + age(m.deps.Now().Sub(at)))
+				text += muted.Render(" · " + Age(m.deps.Now().Sub(at)))
 			}
 			return attention{glyph: glyph, text: text}
 		}
@@ -384,7 +384,7 @@ func (m *Model) workingAttention(t *state.Ticket, v workflow.View) attention {
 		if m.alive(c.Pane) && m.agents[c.ID].State == agentsrc.Working {
 			a.text = working.Render(chatName(c)+" working") + muted.Render(" · "+c.Kind)
 			if !c.Created.IsZero() {
-				a.elapsed = age(m.deps.Now().Sub(c.Created))
+				a.elapsed = Age(m.deps.Now().Sub(c.Created))
 			}
 			break
 		}
@@ -405,7 +405,11 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 	case sel:
 		title = bold.Render(title)
 	}
-	head := m.spread(mark+a.glyph+" "+title, muted.Render(shortID(t.ID)))
+	tag := muted.Render(ShortID(t.ID))
+	if m.dirty[t.ID] {
+		tag = warn.Render(m.sym.dirty) + " " + tag
+	}
+	head := m.spread(mark+a.glyph+" "+title, tag)
 	if v.Group == workflow.DoneGroup {
 		return []string{head}
 	}
@@ -421,6 +425,10 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 		right = chip.Render(" " + m.sym.key(k) + " ")
 	} else if a.elapsed != "" {
 		right = muted.Render(a.elapsed)
+	}
+	// On the right, so a long reason cannot push it out of sight.
+	if at, ok := m.since[id]; ok && v.Group == workflow.NeedsYou {
+		right = strings.TrimSpace(muted.Render(Age(m.deps.Now().Sub(at))) + " " + right)
 	}
 	return []string{head, m.spread(mark+"  "+text, right)}
 }
@@ -475,7 +483,7 @@ func (m *Model) stepLook(t *state.Ticket, s workflow.StepView) (glyph, name, rig
 		glyph, _ = m.runningStep(s)
 		name = working.Render(s.Key)
 		if at := t.Steps[s.Key].Started; !at.IsZero() {
-			right = working.Render(age(m.deps.Now().Sub(at)))
+			right = working.Render(Age(m.deps.Now().Sub(at)))
 		}
 	case workflow.Failed:
 		glyph, name = errStyle.Render(m.sym.failed), errStyle.Render(s.Key)
@@ -530,7 +538,7 @@ func (m *Model) renderChat(r Row) (string, string) {
 	}
 	right := ""
 	if !c.Created.IsZero() {
-		right = muted.Render(age(m.deps.Now().Sub(c.Created)))
+		right = muted.Render(Age(m.deps.Now().Sub(c.Created)))
 	}
 	return style(marker) + " " + name + " " + style(text), right
 }
@@ -604,8 +612,8 @@ func repoName(t *state.Ticket, rel string) string {
 // chatName is the agent a chat runs, or its kind when it has none.
 func chatName(c state.Chat) string { return cmp.Or(c.Provider, c.Kind) }
 
-// age is a duration as minutes, hours, or days.
-func age(d time.Duration) string {
+// Age is a duration as minutes, hours, or days.
+func Age(d time.Duration) string {
 	switch {
 	case d < time.Hour:
 		return fmt.Sprintf("%dm", int(d.Minutes()))
@@ -615,9 +623,9 @@ func age(d time.Duration) string {
 	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
-// shortID keeps the last four characters of a long ticket ID, such as a
+// ShortID keeps the last four characters of a long ticket ID, such as a
 // 16-digit Asana GID, whose leading digits every ticket shares.
-func shortID(id string) string {
+func ShortID(id string) string {
 	r := []rune(id)
 	if len(r) <= 5 {
 		return id
