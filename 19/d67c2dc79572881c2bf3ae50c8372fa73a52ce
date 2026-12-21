@@ -1,0 +1,39 @@
+internal/ui/view.go
+  s_8adcac3c7cbfa8::t_314dd31039e66a 185-189,202-203
+  s_8adcac3c7cbfa8::t_b3c2935974394e 72,74,93-94,96-100,145-149,190-192
+internal/ui/symbols.go
+  s_8adcac3c7cbfa8::t_b8e5937cac186b 40
+internal/ui/model.go
+  s_8adcac3c7cbfa8::t_b3c2935974394e 82,121,198-201,224-225,439,441-442,514,546,749-750,760,773
+  s_8adcac3c7cbfa8::t_a23de7f6880321 83
+README.md
+  s_8adcac3c7cbfa8::t_87cf270c3e1763 133-134,165
+internal/ui/rows.go
+  s_8adcac3c7cbfa8::t_fe6dc018306a3a 47-54
+  s_8adcac3c7cbfa8::t_b3c2935974394e 144
+internal/ui/dialog_test.go
+  s_8adcac3c7cbfa8::t_b8e5937cac186b 20
+internal/ui/model_test.go
+  s_8adcac3c7cbfa8::t_80982497d0822e 235,552,565-566,950,980
+  s_8adcac3c7cbfa8::t_9be120cccdc4c2 248
+  s_8adcac3c7cbfa8::t_a1496a1d342300 239,922
+  s_8adcac3c7cbfa8::t_653ebaccb3e5e0 234,236,1163
+internal/ui/chrome.go
+  s_8adcac3c7cbfa8::t_b3c2935974394e 203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "19d67c2dc79572881c2bf3ae50c8372fa73a52ce",
+  "prompts": {},
+  "sessions": {
+    "s_8adcac3c7cbfa8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "33d46771-748d-449c-8c04-43fdd139ce0d",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
