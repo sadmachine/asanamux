@@ -1,0 +1,44 @@
+internal/ui/model.go
+  s_e84f34faa1b372::t_1e73956a88482d 54,158
+internal/gitfacts/gitfacts_test.go
+  s_e84f34faa1b372::t_ccfd078db2d374 127-130
+  s_e84f34faa1b372::t_28c6b11c3e91c3 108-126,131-132
+internal/ui/refresh.go
+  s_e84f34faa1b372::t_cd980aab84eb28 31
+  s_e84f34faa1b372::t_1e73956a88482d 53,97,101-106
+internal/ui/model_test.go
+  s_e84f34faa1b372::t_28c6b11c3e91c3 1167-1180
+internal/ui/summary.go
+  s_e84f34faa1b372::t_41742d4ccd7ddc 260-263,265-267,284
+internal/ui/symbols.go
+  s_e84f34faa1b372::t_41742d4ccd7ddc 47,67
+  s_e84f34faa1b372::t_1e73956a88482d 25,38,42
+internal/ui/view.go
+  s_e84f34faa1b372::t_cd980aab84eb28 408,410,412
+  s_e84f34faa1b372::t_41742d4ccd7ddc 409,411
+internal/ui/summary_test.go
+  s_e84f34faa1b372::t_28c6b11c3e91c3 70-82
+internal/gitfacts/gitfacts.go
+  s_e84f34faa1b372::t_824f88b67b134e 135,137-139
+  s_e84f34faa1b372::t_1e73956a88482d 134,136,140-148
+CHANGELOG.md
+  s_e84f34faa1b372::t_9d760072ea5e6e 7-10
+README.md
+  s_e84f34faa1b372::t_9cdbdd69244593 96,137-138
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cb3fc3869e63b90a69cdda7c273ddeb11f9f8440",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
