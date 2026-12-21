@@ -1,0 +1,27 @@
+cmd/asanamux/status_test.go
+  s_e84f34faa1b372::t_3dd60df99284e8 1-80
+cmd/asanamux/status.go
+  s_e84f34faa1b372::t_76a7b70b768164 1-69
+cmd/asanamux/main.go
+  s_e84f34faa1b372::t_f4c97d9dcdb8ed 10,26,50-55
+CHANGELOG.md
+  s_e84f34faa1b372::t_70db3decabf1a2 7-9
+README.md
+  s_e84f34faa1b372::t_9ce468cc488025 82-94,433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "955005258293e4b450a0df9c07f5a420450208aa",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
