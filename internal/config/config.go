@@ -19,7 +19,11 @@ import (
 // Config is the whole config file.
 type Config struct {
 	Symbols string `toml:"symbols"`
-	Ticket  struct {
+	Inbox   struct {
+		Filter string `toml:"filter"`
+		Repo   string `toml:"repo"`
+	} `toml:"inbox"`
+	Ticket struct {
 		// Read opens the interactive ticket reader for {id}.
 		Read []string `toml:"read"`
 		Show []string `toml:"show"`

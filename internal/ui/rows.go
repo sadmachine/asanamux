@@ -20,6 +20,7 @@ const (
 	StepRow
 	CommitRow
 	ChatsHeader
+	CandidateRow
 )
 
 // Row is one sidebar entry. Text is the group name for headers, and Count
@@ -27,6 +28,7 @@ const (
 // its kind. Last marks the last entry at its level of a ticket's tree, and
 // UnderLast an entry nested under the last step, for the tree lines.
 type Row struct {
+	candidate                      *candidate // Only Inbox rows, which have no tracked TicketID.
 	Kind                           RowKind
 	TicketID, ChatID, StepKey, SHA string
 	Text                           string
@@ -121,12 +123,16 @@ func ticketTree(t state.Ticket, v workflow.View, repos []gitfacts.Repo, explicit
 	return rows
 }
 
+func (r Row) inboxHeader() bool {
+	return r.Kind == GroupHeader && r.Text == "Inbox"
+}
+
 func (r Row) waitingHeader() bool {
 	return r.Kind == GroupHeader && r.Text == groupNames[workflow.Waiting]
 }
 
 func (r Row) collapsible() bool {
-	return r.Kind == GroupHeader && (r.waitingHeader() || r.Text == groupNames[workflow.WaitingFeedback])
+	return r.Kind == GroupHeader && (r.inboxHeader() || r.waitingHeader() || r.Text == groupNames[workflow.WaitingFeedback])
 }
 
 // selectable reports whether the cursor can rest on r.

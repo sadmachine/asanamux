@@ -102,6 +102,28 @@ checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
+### Inbox
+
+Set an asanamate filter in your asanamux config to pin **Inbox** above the queue.
+
+```toml
+[inbox]
+filter = "is:open"
+repo = "~/Sites/ops/ficpa" # Optional starting value for the checkout field
+```
+
+Inbox starts collapsed. Press `g`, then `Enter` to expand it. It refreshes on
+expansion and every minute using `asanamate list --filter`. Open and archived
+asanamux tickets are excluded. An empty filter disables the Inbox.
+
+Press `Enter` on a candidate, confirm the checkout path, and tab to the branch
+field. A fix chat needs a branch. Press `Enter` to add and select the ticket
+or `Esc` to cancel. Promotion runs `asanamux add --select --new-only`, so a
+concurrent addition cannot overwrite existing work. Configure `ticket.show`
+to fetch ticket text for chats. Promotion saves no offline context file.
+
+### Queue
+
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
 ready or failed, a reply, a draft waiting, or done but unpushed), **Working**,
 **Waiting for feedback**, **Done**, and **Waiting**. The **Waiting** section

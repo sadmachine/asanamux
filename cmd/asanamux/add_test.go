@@ -190,3 +190,18 @@ func TestSelectOpenTicket(t *testing.T) {
 		t.Fatalf("unexpected state: %+v", s)
 	}
 }
+
+func TestNewOnlyProtectsExistingTicket(t *testing.T) {
+	st := state.Store{Dir: t.TempDir()}
+	args := []string{"--id", "42", "--repo", gitRepo(t), "--new-only", "--select", "--title"}
+	if err := add(t, st, append(args, "original")...); err != nil {
+		t.Fatal(err)
+	}
+	if err := add(t, st, append(args, "replacement")...); err == nil {
+		t.Fatal("updated existing ticket")
+	}
+	s, _ := st.Load()
+	if s.Ticket("42").Title != "original" || s.PendingSelection != "42" {
+		t.Fatalf("%+v", s)
+	}
+}

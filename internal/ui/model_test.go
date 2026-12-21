@@ -1074,6 +1074,53 @@ func TestCustomTicketReaders(t *testing.T) {
 	}
 }
 
+func TestInboxPromotion(t *testing.T) {
+	m, run := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "42"}, state.Ticket{ID: "43", Archived: true})
+	m.deps.Cfg.Inbox.Filter = "is:open assigned:me"
+	m.deps.Cfg.Inbox.Repo = "/path with spaces"
+	run.Reply = func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		switch c.Argv[0] {
+		case "asanamate":
+			if !slices.Equal(c.Argv, []string{"asanamate", "list", "--filter", m.deps.Cfg.Inbox.Filter, "--format", "jsonl"}) {
+				t.Fatal(c.Argv)
+			}
+			return cmdrun.Result{Stdout: `{"gid":"42","name":"Existing"}
+{"gid":"43","name":"Archived"}
+{"gid":"44","name":"Fix nav","permalink_url":"https://example.test"}
+{"gid":"44","name":"Duplicate"}`}, nil
+		}
+		return cmdrun.Result{}, nil
+	}
+	m.Update(m.refreshInbox()())
+	if m.rows[0].Text != "Inbox" || m.rows[0].Count != 1 || m.rows[1].Kind == CandidateRow {
+		t.Fatal(m.rows)
+	}
+	press(m, "g")
+	press(m, "enter")
+	press(m, "down")
+	if _, ok := m.selected(); ok || m.candidate() == nil || !strings.Contains(m.View().Content, "Fix nav") {
+		t.Fatal(m.rows)
+	}
+	press(m, "enter")
+	press(m, "tab")
+	typeText(m, "fix/44")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	result := cmd()
+	calls := run.Recorded()
+	if !slices.Equal(calls[len(calls)-1].Argv, []string{m.deps.Self, "add", "--select", "--new-only", "--id", "44", "--title", "Fix nav", "--url", "https://example.test", "--repo", "/path with spaces", "--branch", "fix/44"}) {
+		t.Fatal(calls[len(calls)-1])
+	}
+	m.Update(result)
+	if m.dialog != nil {
+		t.Fatal("dialog still open")
+	}
+	m.st.Tickets = append(m.st.Tickets, state.Ticket{ID: "44"})
+	m.rebuild()
+	if m.rows[0].Count != 0 {
+		t.Fatal(m.rows)
+	}
+}
+
 func TestLinkedChatPicker(t *testing.T) {
 	m, ft := chatModel(t)
 	m.deps.Run = &cmdrun.Fake{Reply: func(c cmdrun.Cmd) (cmdrun.Result, error) {
@@ -1102,5 +1149,23 @@ func TestLinkedChatFocusesLivePane(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil || m.shown != "%9" || len(ft.called("tmux respawn-pane")) != 0 {
 		t.Fatalf("shown %s, started another pane: %v", m.shown, cmd != nil)
+	}
+}
+
+func TestInboxScrollAndFailedRefresh(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	m.deps.Cfg.Inbox.Filter = "is:open"
+	m.height = 4
+	m.inboxOpen = true
+	var items []candidate
+	for i := range 10 {
+		items = append(items, candidate{ID: fmt.Sprint(i), Title: fmt.Sprintf("Ticket %d", i)})
+	}
+	m.Update(inboxMsg{items: items})
+	press(m, "G")
+	m.Update(inboxMsg{err: fmt.Errorf("lookup failed")})
+	view := ansi.Strip(m.View().Content)
+	if !strings.Contains(strings.Split(view, "\n")[0], "Inbox") || !strings.Contains(view, "Ticket 9") || !strings.Contains(view, "lookup failed") {
+		t.Fatal(view)
 	}
 }
