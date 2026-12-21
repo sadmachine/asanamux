@@ -947,7 +947,7 @@ func TestSidebarFocusAndOverrides(t *testing.T) {
 	press(m, "j")
 	check("#Needs you T1 T2 Sfix")
 	lines := strings.Split(ansi.Strip(m.sidebarView()), "\n")
-	if lines[1] != "" || lines[4] != "" || !strings.HasPrefix(lines[5], m.sym.marker) {
+	if lines[1] != m.sym.gutter || lines[4] != m.sym.gutter || !strings.HasPrefix(lines[5], m.sym.marker) {
 		t.Fatalf("divider or summary marker missing: %q", lines[:6])
 	}
 	press(m, "l")

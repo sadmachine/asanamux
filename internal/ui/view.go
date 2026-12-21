@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -98,7 +99,7 @@ func (m *Model) lines() []line {
 					out = append(out, line{row: -1})
 				}
 			case r.Kind == TicketRow || m.rows[i-1].Kind == GroupHeader:
-				out = append(out, line{row: -1})
+				out = append(out, line{m.gutter(r), -1})
 			}
 		}
 		sel := i == m.cursor && selectable(r)
@@ -174,9 +175,29 @@ func (m *Model) emptyView(room int) string {
 	return lipgloss.NewStyle().Height(room).MaxHeight(room).Render(strings.Repeat("\n", top) + body)
 }
 
+// sectionColor is the ANSI color of the section named name.
+func sectionColor(name string) color.Color {
+	return lipgloss.Color(cmp.Or(sectionColors[name], "14"))
+}
+
+// gutter is the bar in the section's color that leads every line of a row
+// under a section header, so each section reads as one block.
+func (m *Model) gutter(r Row) string {
+	name := ""
+	switch {
+	case r.Kind == CandidateRow:
+		name = "Inbox"
+	case r.Kind != GroupHeader && r.TicketID != "":
+		name = groupNames[m.views[r.TicketID].Group]
+	default:
+		return " "
+	}
+	return lipgloss.NewStyle().Foreground(sectionColor(name)).Render(m.sym.gutter)
+}
+
 // renderRow draws row r as one or more lines.
 func (m *Model) renderRow(r Row, sel bool) []string {
-	mark := " "
+	mark := m.gutter(r)
 	if sel {
 		mark = accent.Render(m.sym.marker)
 	}
@@ -184,9 +205,8 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	case GroupHeader:
 		// A filled band in the section's color, so headers never read as
 		// ticket text or dividers.
-		color := lipgloss.Color(cmp.Or(sectionColors[r.Text], "14"))
-		fg := lipgloss.NewStyle().Foreground(color)
-		band := lipgloss.NewStyle().Background(color).Foreground(lipgloss.Color("0")).Bold(true)
+		fg := lipgloss.NewStyle().Foreground(sectionColor(r.Text))
+		band := lipgloss.NewStyle().Background(sectionColor(r.Text)).Foreground(lipgloss.Color("0")).Bold(true)
 		prefix := "+ "
 		if m.headerOpen(r) {
 			prefix = "- "
@@ -206,7 +226,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:
-		return []string{" " + m.treeStep(r) + " " + muted.Render("· chats")}
+		return []string{m.gutter(r) + m.treeStep(r) + " " + muted.Render("· chats")}
 	case StepRow:
 		left, right := m.renderStep(r)
 		return []string{m.spread(mark+m.treeStep(r)+" "+left, right)}
