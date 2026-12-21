@@ -1,0 +1,36 @@
+internal/ui/model.go
+  s_e84f34faa1b372::t_65ab62c076d792 65,580-585,590-595,642
+internal/ui/help.go
+  s_e84f34faa1b372::t_65ab62c076d792 22
+internal/ui/panes.go
+  s_e84f34faa1b372::t_65ab62c076d792 137-139
+internal/config/config_test.go
+  s_e84f34faa1b372::t_dea997deb86da5 217,221
+  s_e84f34faa1b372::t_65ab62c076d792 6
+  s_e84f34faa1b372::t_26400dbd80aabe 214-216
+internal/config/config.go
+  s_e84f34faa1b372::t_65ab62c076d792 151,157
+internal/ui/model_test.go
+  s_e84f34faa1b372::t_dea997deb86da5 1400-1403,1405,1407-1414,1416-1417,1419-1425,1427-1430
+  s_e84f34faa1b372::t_26400dbd80aabe 1404,1406,1415,1418,1426
+CHANGELOG.md
+  s_e84f34faa1b372::t_c7aaae9ac8437b 7-9
+README.md
+  s_e84f34faa1b372::t_82549d667d5f77 200,261,265
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6f011b9d24eef4fc25e5e0ab333d205c7e09547a",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
