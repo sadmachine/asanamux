@@ -1073,3 +1073,34 @@ func TestCustomTicketReaders(t *testing.T) {
 		})
 	}
 }
+
+func TestLinkedChatPicker(t *testing.T) {
+	m, ft := chatModel(t)
+	m.deps.Run = &cmdrun.Fake{Reply: func(c cmdrun.Cmd) (cmdrun.Result, error) {
+		if !slices.Equal(c.Argv, []string{"asana-sessions", "list", "42", "--json"}) {
+			t.Fatal(c.Argv)
+		}
+		return cmdrun.Result{Stdout: `{"version":1,"conversations":[{"task_gid":"42","session_id":"first","title":"One","provider":"claude"},{"task_gid":"42","session_id":"second","title":"Two","provider":"codex"}]}`}, nil
+	}}
+	cmd := m.key("C")
+	m.Update(cmd())
+	if !strings.Contains(m.View().Content, "Two") {
+		t.Fatal(m.View().Content)
+	}
+	press(m, "down")
+	_, cmd = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m.Update(cmd())
+	if got := ft.called("tmux respawn-pane"); len(got) != 1 || !strings.HasSuffix(got[0], "asana-sessions open 42 --provider codex --session second") {
+		t.Fatal(got)
+	}
+}
+
+func TestLinkedChatFocusesLivePane(t *testing.T) {
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true, "%9": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Chats: []state.Chat{{ID: "chat", SessionID: "thread", Provider: "claude", Pane: "%9"}}})
+	m.openDialog(&sessionsDialog{id: "42", rows: []conversation{{Session: "thread", Provider: "claude", Activity: "active"}}})
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd != nil || m.shown != "%9" || len(ft.called("tmux respawn-pane")) != 0 {
+		t.Fatalf("shown %s, started another pane: %v", m.shown, cmd != nil)
+	}
+}

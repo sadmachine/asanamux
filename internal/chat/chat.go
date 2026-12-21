@@ -211,6 +211,18 @@ func ResumeCommand(c state.Chat, prov config.Provider) []string {
 
 // Resume reopens a stopped chat with its provider's resume command.
 func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Chat, error) {
+	return s.resume(ctx, ticketID, chatID, state.Chat{})
+}
+
+// ResumeLinked lets asana-sessions verify the link, activity and working directory.
+func (s Starter) ResumeLinked(ctx context.Context, ticketID, provider, session string) (state.Chat, error) {
+	if session == "" || (provider != "claude" && provider != "codex") {
+		return state.Chat{}, errors.New("invalid linked session")
+	}
+	return s.resume(ctx, ticketID, "", state.Chat{Provider: provider, SessionID: session, Linked: true})
+}
+
+func (s Starter) resume(ctx context.Context, ticketID, chatID string, c state.Chat) (state.Chat, error) {
 	snap, err := s.Store.Load()
 	if err != nil {
 		return state.Chat{}, err
@@ -219,34 +231,58 @@ func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Cha
 	if t == nil {
 		return state.Chat{}, fmt.Errorf("no ticket %s", ticketID)
 	}
-	var c state.Chat
+	linked := c.Linked
 	for _, ch := range t.Chats {
-		if ch.ID == chatID {
+		if (linked && ch.Provider == c.Provider && ch.SessionID == c.SessionID) || (!linked && ch.ID == chatID) {
 			c = ch
+			break
 		}
 	}
-	prov := s.Cfg.Agent.Providers[c.Provider]
-	argv := ResumeCommand(c, prov)
-	if len(argv) == 0 {
-		return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
+	create := c.ID == "" && linked
+	if create {
+		c.ID, c.Kind, c.Dir, c.Created = randomHex(8), state.KindExplore, t.Repo, time.Now()
+	}
+	dir := c.Dir
+	var argv []string
+	if linked || c.Linked {
+		dir = t.Repo
+		argv = []string{"asana-sessions", "open", ticketID, "--provider", c.Provider, "--session", c.SessionID}
+	} else {
+		argv = ResumeCommand(c, s.Cfg.Agent.Providers[c.Provider])
+		if len(argv) == 0 {
+			return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
+		}
+		argv = append(argv, agentArgs(c)...)
 	}
 	p, _ := s.Cfg.Profile(t.Profile)
-
-	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: c.Dir, Env: s.env(*t, p),
-		Argv: append(argv, agentArgs(c)...)})
+	previous := c.Pane
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: s.env(*t, p), Argv: argv})
 	if err != nil {
 		return c, err
 	}
 	_, err = s.Store.Update(func(st *state.State) error {
-		if tk := st.Ticket(ticketID); tk != nil {
-			for i := range tk.Chats {
-				if tk.Chats[i].ID == chatID {
-					tk.Chats[i].Pane = c.Pane
-				}
+		tk := st.Ticket(ticketID)
+		if tk == nil || tk.Archived {
+			return fmt.Errorf("ticket %s is no longer open", ticketID)
+		}
+		for i, ch := range tk.Chats {
+			if ch.ID == c.ID && ch.Pane == previous {
+				tk.Chats[i].Pane = c.Pane
+				return nil
+			}
+			if ch.Provider == c.Provider && ch.SessionID == c.SessionID && create {
+				return errors.New("session already tracked")
 			}
 		}
+		if !create {
+			return errors.New("chat changed while resuming")
+		}
+		tk.Chats = append(tk.Chats, c)
 		return nil
 	})
+	if err != nil {
+		_ = s.Tmux.Kill(ctx, c.Pane)
+	}
 	return c, err
 }
 

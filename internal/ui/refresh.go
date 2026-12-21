@@ -1,9 +1,13 @@
 package ui
 
 import (
+	"cmp"
 	"context"
+	"fmt"
 	"strings"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sadmachine/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamux/internal/cmdrun"
@@ -194,3 +198,18 @@ func (d Deps) remotes(ctx context.Context, repo string) []prs.Remote {
 	}
 	return out
 }
+
+func commandOutput(run cmdrun.Runner, argv ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(bgctx(), 30*time.Second)
+	defer cancel()
+	r, err := run.Run(ctx, cmdrun.Cmd{Argv: argv})
+	if err != nil {
+		return "", err
+	}
+	if r.ExitCode != 0 {
+		return "", fmt.Errorf("%s: %s", argv[0], cmp.Or(singleLine(r.Stderr), fmt.Sprintf("exit %d", r.ExitCode)))
+	}
+	return r.Stdout, nil
+}
+
+func singleLine(s string) string { return strings.Join(strings.Fields(ansi.Strip(s)), " ") }

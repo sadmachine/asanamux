@@ -69,6 +69,7 @@ type Chat struct {
 	Model     string          `json:"model,omitempty"`
 	Effort    string          `json:"effort,omitempty"`
 	Pane      string          `json:"pane,omitempty"`
+	Linked    bool            `json:"linked,omitempty"`
 	SessionID string          `json:"session_id,omitempty"`
 	Dir       string          `json:"dir"`
 	Options   map[string]bool `json:"options,omitempty"`

@@ -247,6 +247,9 @@ func (m *Model) hints() [][2]string {
 		add("ticket", "ticket")
 		add("archive", "archive")
 	}
+	if ok {
+		add("sessions", "linked chats")
+	}
 	add("help", "keys")
 	return out
 }

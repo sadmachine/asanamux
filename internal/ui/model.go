@@ -355,6 +355,15 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case archivedMsg:
 		return m, m.archived(msg)
+	case sessionsMsg:
+		if m.dialog == msg.dialog {
+			if msg.err != nil {
+				msg.dialog.message = msg.err.Error()
+			} else {
+				msg.dialog.rows = msg.rows
+				msg.dialog.message = "No linked chats"
+			}
+		}
 	case chatStartedMsg:
 		return m, m.chatStarted(msg)
 	case tea.PasteMsg:
@@ -518,6 +527,10 @@ func (m *Model) key(k string) tea.Cmd {
 			if err := m.openTicket(r.TicketID, false); err != nil {
 				m.openDialog(ticketError(err.Error()))
 			}
+		}
+	case "sessions":
+		if r, ok := m.selected(); ok {
+			return m.openSessions(r.TicketID)
 		}
 	case "chat":
 		if r, ok := m.selected(); ok {
@@ -804,7 +817,7 @@ func (m *Model) focus(pane string) {
 }
 
 func (m *Model) resumable(c state.Chat) bool {
-	return len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
+	return c.Linked || len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
 }
 
 func (m *Model) summaryPane(id string) string {

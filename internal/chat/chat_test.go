@@ -347,3 +347,23 @@ func TestNoContextChat(t *testing.T) {
 		t.Fatal("empty chat passed a prompt")
 	}
 }
+
+func TestResumeLinked(t *testing.T) {
+	e := setup(t, state.Ticket{ID: "42"})
+	ctx := context.Background()
+	c, err := e.starter.ResumeLinked(ctx, "42", "codex", "thread")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(strings.Join(e.respawn(t).Argv, " "), "asana-sessions open 42 --provider codex --session thread") {
+		t.Fatal(e.respawn(t).Argv)
+	}
+	if _, err := e.starter.Resume(ctx, "42", c.ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := e.starter.ResumeLinked(ctx, "42", "codex", "thread")
+	st, _ := e.starter.Store.Load()
+	if err != nil || again.ID != c.ID || len(st.Ticket("42").Chats) != 1 || !c.Linked {
+		t.Fatalf("%+v %v", again, err)
+	}
+}

@@ -141,7 +141,7 @@ func (d *Duration) UnmarshalText(b []byte) error {
 
 // DefaultKeys maps each sidebar action to its default keys.
 var DefaultKeys = map[string][]string{
-	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
+	"show": {"enter"}, "ticket": {"T"}, "chat": {"c"}, "sessions": {"C"}, "next": {"n"}, "mark": {"x"}, "review": {"r"},
 	"reviewed": {"space"}, "next_commit": {"]"}, "prev_commit": {"["}, "note": {"N"}, "description": {"+"},
 	"feedback": {"w"}, "acknowledge": {"a"}, "dismiss": {"d"}, "cleanup": {"K"}, "archive": {"A"}, "reload": {"R"}, "help": {"?"}, "quit": {"q"},
 	"prev_ticket": {"{"}, "next_ticket": {"}"}, "top": {"g"}, "bottom": {"G"}, "filter": {"/"},
@@ -150,7 +150,7 @@ var DefaultKeys = map[string][]string{
 // lateActions were added after configs were written against the others.
 // Their default keys give way to a key the config gives another action, so
 // those configs keep loading.
-var lateActions = []string{"ticket", "top", "bottom", "filter", "feedback", "acknowledge", "prev_ticket", "next_ticket", "description"}
+var lateActions = []string{"ticket", "top", "bottom", "filter", "feedback", "acknowledge", "prev_ticket", "next_ticket", "description", "sessions"}
 
 // NavKeys move, expand, and quit in the sidebar. They are handled before
 // actions (ui.Model.key), so no action may use them.
