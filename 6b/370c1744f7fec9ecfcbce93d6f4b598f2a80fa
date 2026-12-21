@@ -1,0 +1,31 @@
+internal/config/config.go
+  s_e84f34faa1b372::t_249aa750226ef5 151,157
+internal/ui/help.go
+  s_e84f34faa1b372::t_249aa750226ef5 44
+internal/ui/model.go
+  s_e84f34faa1b372::t_249aa750226ef5 672-673
+internal/ui/palette.go
+  s_e84f34faa1b372::t_249aa750226ef5 1-100
+internal/ui/help_test.go
+  s_e84f34faa1b372::t_38d3467930a15e 93-148
+CHANGELOG.md
+  s_e84f34faa1b372::t_5a1cd2b52cd4b8 7-9
+README.md
+  s_e84f34faa1b372::t_eb52f3a3b7420d 221,264,266
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6b370c1744f7fec9ecfcbce93d6f4b598f2a80fa",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
