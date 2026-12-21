@@ -3,6 +3,7 @@ package ui
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -69,9 +70,9 @@ func (m *Model) sidebarView() string {
 		header, waiting := lines[i], lines[i+1:]
 		lines = lines[:i]
 		height := max(room-i, (room+1)/2)
-		// Keep room for a two-line ticket in the focused section.
+		// Keep room for the gap and a two-line ticket in the focused section.
 		if m.cursor > header.row {
-			height = max(height, min(room, 3))
+			height = max(height, min(room, 4))
 		} else if m.cursor < header.row {
 			height = min(height, max(1, room-2))
 		}
@@ -90,11 +91,15 @@ func (m *Model) lines() []line {
 	var out []line
 	for i, r := range m.rows {
 		if i > 0 {
+			// Gaps, not rules, part sections and tickets, so only section
+			// headers draw lines.
 			switch {
-			case r.Kind == GroupHeader && !r.waitingHeader() && !m.rows[i-1].inboxHeader():
-				out = append(out, line{row: -1})
-			case r.Kind == TicketRow && m.rows[i-1].Kind != GroupHeader:
-				out = append(out, line{border.Render(strings.Repeat(m.sym.rule, m.width)), -1})
+			case r.Kind == GroupHeader:
+				if !r.waitingHeader() && !m.rows[i-1].inboxHeader() {
+					out = append(out, line{row: -1})
+				}
+			case r.Kind == TicketRow || m.rows[i-1].Kind == GroupHeader:
+				out = append(out, line{m.gutter(r), -1})
 			}
 		}
 		sel := i == m.cursor && selectable(r)
@@ -138,8 +143,11 @@ func (m *Model) scrollOffset(lines []line, room, offset int) int {
 	if last-first >= room {
 		return first
 	}
-	if r := lines[first].row; first > 0 && r > 0 && m.rows[r-1].Kind == GroupHeader {
-		first--
+	if r := lines[first].row; r > 0 && m.rows[r-1].Kind == GroupHeader {
+		// Back past the gap to the header, when it is in this list.
+		for first > 0 && lines[first].row != r-1 {
+			first--
+		}
 	}
 	return max(min(offset, first), last-room+1)
 }
@@ -167,29 +175,41 @@ func (m *Model) emptyView(room int) string {
 	return lipgloss.NewStyle().Height(room).MaxHeight(room).Render(strings.Repeat("\n", top) + body)
 }
 
+// sectionColor is the ANSI color of the section named name.
+func sectionColor(name string) color.Color {
+	return lipgloss.Color(cmp.Or(sectionColors[name], "14"))
+}
+
+// gutter is the bar in the section's color that leads every line of a row
+// under a section header, so each section reads as one block.
+func (m *Model) gutter(r Row) string {
+	name := ""
+	switch {
+	case r.Kind == CandidateRow:
+		name = "Inbox"
+	case r.Kind != GroupHeader && r.TicketID != "":
+		name = groupNames[m.views[r.TicketID].Group]
+	default:
+		return " "
+	}
+	return lipgloss.NewStyle().Foreground(sectionColor(name)).Render(m.sym.gutter)
+}
+
 // renderRow draws row r as one or more lines.
 func (m *Model) renderRow(r Row, sel bool) []string {
-	mark := " "
+	mark := m.gutter(r)
 	if sel {
 		mark = accent.Render(m.sym.marker)
 	}
 	switch r.Kind {
 	case GroupHeader:
-		style := working.Render
-		prefix := border.Render(strings.Repeat(m.sym.sectionRule, 2))
-		switch r.Text {
-		case groupNames[workflow.NeedsYou]:
-			style = warn.Render
-		case groupNames[workflow.DoneGroup]:
-			style = okStyle.Render
-		case groupNames[workflow.WaitingFeedback]:
-			style = muted.Render
-		}
-		if r.collapsible() {
-			prefix = working.Render(" +")
-			if m.headerOpen(r) {
-				prefix = working.Render(" -")
-			}
+		// A filled band in the section's color, so headers never read as
+		// ticket text or dividers.
+		fg := lipgloss.NewStyle().Foreground(sectionColor(r.Text))
+		band := lipgloss.NewStyle().Background(sectionColor(r.Text)).Foreground(lipgloss.Color("0")).Bold(true)
+		prefix := "+ "
+		if m.headerOpen(r) {
+			prefix = "- "
 		}
 		count := fmt.Sprint(r.Count)
 		if r.inboxHeader() {
@@ -199,14 +219,14 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 				count += " !"
 			}
 		}
-		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(count) + " "
-		return []string{head + border.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
+		head := mark + fg.Render(prefix) + band.Render(" "+strings.ToUpper(r.Text)+" "+count+" ") + " "
+		return []string{head + fg.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
 	case CandidateRow:
 		return []string{mark + " " + muted.Render(shortID(r.Text)) + " " + r.candidate.Title}
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:
-		return []string{" " + m.treeStep(r) + " " + muted.Render("· chats")}
+		return []string{m.gutter(r) + m.treeStep(r) + " " + muted.Render("· chats")}
 	case StepRow:
 		left, right := m.renderStep(r)
 		return []string{m.spread(mark+m.treeStep(r)+" "+left, right)}

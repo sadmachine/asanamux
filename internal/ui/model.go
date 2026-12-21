@@ -79,8 +79,8 @@ type Model struct {
 	inboxOpen, inboxLoading bool
 	inboxErr                string
 	waitingOpen             bool
-	feedbackClosed          bool
-	waitingOffset           int // first visible line below the Waiting header
+	closed                  map[string]bool // group headers folded shut, by name
+	waitingOffset           int             // first visible line below the Waiting header
 	// startingFeedback names the ticket whose initial comment lookup is running.
 	startingFeedback string
 	// lastCleanup is when the last cleanup check started.
@@ -118,7 +118,7 @@ func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
+	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, closed: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40, selBg: selDark}
 }
 
@@ -195,8 +195,10 @@ func (m *Model) rebuildAt(cur Row) {
 	old := m.cursor
 	tickets := m.matching()
 	var collapsed []workflow.Group
-	if m.feedbackClosed {
-		collapsed = append(collapsed, workflow.WaitingFeedback)
+	for g, name := range groupNames {
+		if m.closed[name] {
+			collapsed = append(collapsed, g)
+		}
 	}
 	build := func(focus string) []Row {
 		return append(m.inboxRows(), buildRows(tickets, m.views, m.expanded, m.repos, focus, m.waitingOpen, collapsed...)...)
@@ -219,8 +221,8 @@ func (m *Model) rebuildAt(cur Row) {
 		m.cursor = 1
 	}
 	m.move(0)
-	// Start on the first feedback ticket, as before the header was selectable.
-	if cur == (Row{}) && !m.feedbackClosed && m.onCollapsibleHeader() && m.rows[m.cursor].Text == groupNames[workflow.WaitingFeedback] {
+	// Start on the first ticket, as before headers were selectable.
+	if cur == (Row{}) && m.onHeader() && m.headerOpen(m.rows[m.cursor]) && m.cursor+1 < len(m.rows) {
 		m.cursor++
 	}
 	if r, ok := m.selected(); ok && r.TicketID != cur.TicketID {
@@ -434,11 +436,10 @@ func (m *Model) selectPending() {
 	if m.filter != "" && !slices.ContainsFunc(m.matching(), func(t state.Ticket) bool { return t.ID == id }) {
 		m.filter = ""
 	}
-	switch m.views[id].Group {
-	case workflow.Waiting:
+	if g := m.views[id].Group; g == workflow.Waiting {
 		m.waitingOpen = true
-	case workflow.WaitingFeedback:
-		m.feedbackClosed = false
+	} else {
+		delete(m.closed, groupNames[g])
 	}
 	m.rebuildAt(Row{Kind: TicketRow, TicketID: id})
 }
@@ -510,7 +511,7 @@ func (m *Model) key(k string) tea.Cmd {
 		return nil
 	case "left", "h", "right", "l":
 		open := k == "right" || k == "l"
-		if m.onCollapsibleHeader() {
+		if m.onHeader() {
 			return m.setHeaderOpen(open)
 		} else if r, ok := m.selected(); ok {
 			if !open && m.collapseReview(r) {
@@ -542,7 +543,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "filter":
 		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
-		if m.onCollapsibleHeader() {
+		if m.onHeader() {
 			return m.setHeaderOpen(!m.headerOpen(m.rows[m.cursor]))
 		} else if item := m.candidate(); item != nil {
 			d := &addDialog{item: *item}
@@ -745,8 +746,8 @@ func (m *Model) openTicket(id string, comment bool) error {
 	return client.SetOptions(ctx, opts...)
 }
 
-func (m *Model) onCollapsibleHeader() bool {
-	return m.cursor < len(m.rows) && m.rows[m.cursor].collapsible()
+func (m *Model) onHeader() bool {
+	return m.cursor < len(m.rows) && m.rows[m.cursor].Kind == GroupHeader
 }
 
 func (m *Model) headerOpen(r Row) bool {
@@ -756,7 +757,7 @@ func (m *Model) headerOpen(r Row) bool {
 	if r.waitingHeader() {
 		return m.waitingOpen
 	}
-	return !m.feedbackClosed
+	return !m.closed[r.Text]
 }
 
 func (m *Model) setHeaderOpen(open bool) tea.Cmd {
@@ -769,7 +770,7 @@ func (m *Model) setHeaderOpen(open bool) tea.Cmd {
 	} else if m.rows[m.cursor].waitingHeader() {
 		m.waitingOpen = open
 	} else {
-		m.feedbackClosed = !open
+		m.closed[m.rows[m.cursor].Text] = !open
 	}
 	m.rebuild()
 	return cmd

@@ -44,6 +44,14 @@ var groupNames = map[workflow.Group]string{
 	workflow.DoneGroup:       "Done",
 }
 
+// sectionColors are the ANSI colors of each section's header band and
+// gutter; other sections (Inbox, Working, Waiting) use 14.
+var sectionColors = map[string]string{
+	groupNames[workflow.NeedsYou]:        "3",
+	groupNames[workflow.WaitingFeedback]: "5",
+	groupNames[workflow.DoneGroup]:       "2",
+}
+
 // buildRows shows the focused ticket's tree unless the user explicitly
 // folded it. Explicitly opened trees stay visible across focus changes.
 func buildRows(tickets []state.Ticket, views map[string]workflow.View, expanded map[string]bool, repos map[string][]gitfacts.Repo, focus string, waitingOpen bool, collapsed ...workflow.Group) []Row {
@@ -131,13 +139,9 @@ func (r Row) waitingHeader() bool {
 	return r.Kind == GroupHeader && r.Text == groupNames[workflow.Waiting]
 }
 
-func (r Row) collapsible() bool {
-	return r.Kind == GroupHeader && (r.inboxHeader() || r.waitingHeader() || r.Text == groupNames[workflow.WaitingFeedback])
-}
-
 // selectable reports whether the cursor can rest on r.
 func selectable(r Row) bool {
-	return r.collapsible() || r.Kind != GroupHeader && r.Kind != ChatsHeader
+	return r.Kind != ChatsHeader
 }
 
 func (r Row) same(o Row) bool {

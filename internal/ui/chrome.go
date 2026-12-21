@@ -200,7 +200,7 @@ func (m *Model) hints() [][2]string {
 	}
 	r, ok := m.selected()
 	switch {
-	case m.onCollapsibleHeader():
+	case m.onHeader():
 		if m.headerOpen(m.rows[m.cursor]) {
 			add("show", "collapse")
 		} else {

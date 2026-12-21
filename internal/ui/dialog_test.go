@@ -17,7 +17,7 @@ func TestDialogOverlaysSidebar(t *testing.T) {
 	selectRow(t, m, StepRow, "fix")
 	press(m, "x")
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(view, "Mark fix") || !strings.Contains(view, "Needs you") {
+	if !strings.Contains(view, "Mark fix") || !strings.Contains(view, "NEEDS YOU") {
 		t.Fatalf("view:\n%s", view)
 	}
 	if got := len(strings.Split(m.View().Content, "\n")); got != m.height {

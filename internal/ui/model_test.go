@@ -231,12 +231,12 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 			t.Fatalf("want %q on line %d in\n%s", want, row, view)
 		}
 	}
-	check(0, "Waiting for feedback")
-	check(4, "Done")
-	check(13, "+ Waiting 2")
+	check(0, "WAITING FOR FEEDBACK")
+	check(5, "DONE")
+	check(13, "+  WAITING 2")
 	m.cursor = len(m.rows) - 1
 	press(m, "enter")
-	check(8, "- Waiting 2")
+	check(7, "-  WAITING 2")
 	check(9, "first")
 	check(12, "last")
 
@@ -245,7 +245,7 @@ func TestWaitingPinnedBelowOtherGroups(t *testing.T) {
 	m.height = 8
 	m.status = "status"
 	m.cursor = len(m.rows) - 1
-	check(3, "- Waiting 2")
+	check(3, "-  WAITING 2")
 	check(5, "last")
 	check(7, "status")
 	m.cursor = 1
@@ -549,7 +549,7 @@ func TestKeysFromConfig(t *testing.T) {
 	}
 }
 
-func TestMoveSkipsHeaders(t *testing.T) {
+func TestMoveVisitsHeaders(t *testing.T) {
 	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
 	m, _ := newTestModel(t, ft,
 		state.Ticket{ID: "1", Profile: "default", Steps: map[string]state.StepState{"fix": {Status: "done"}, "review": {Status: "done"}}},
@@ -562,8 +562,8 @@ func TestMoveSkipsHeaders(t *testing.T) {
 		seen = append(seen, describe(m.rows[m.cursor:m.cursor+1]))
 		press(m, "down")
 	}
-	if strings.Contains(strings.Join(seen, " "), "#") {
-		t.Fatalf("visited a header: %v", seen)
+	if !slices.Contains(seen, "#Done") {
+		t.Fatalf("skipped a header: %v", seen)
 	}
 	if m.cursor != len(m.rows)-1 || m.rows[m.cursor].TicketID != "1" {
 		t.Fatalf("did not reach the last row: %v", seen)
@@ -919,13 +919,8 @@ func TestTopAndBottomJump(t *testing.T) {
 		t.Fatalf("G: cursor %d of %d", m.cursor, len(m.rows))
 	}
 	press(m, "g")
-	if r, ok := m.selected(); !ok || m.cursor == 0 || r.Kind == GroupHeader {
+	if m.cursor != 0 || m.rows[0].Kind != GroupHeader {
 		t.Fatalf("g: cursor %d", m.cursor)
-	}
-	for i := 0; i < m.cursor; i++ {
-		if selectable(m.rows[i]) {
-			t.Fatalf("g left row %d above the cursor", i)
-		}
 	}
 }
 
@@ -952,7 +947,7 @@ func TestSidebarFocusAndOverrides(t *testing.T) {
 	press(m, "j")
 	check("#Needs you T1 T2 Sfix")
 	lines := strings.Split(ansi.Strip(m.sidebarView()), "\n")
-	if lines[3] != strings.Repeat("-", m.width) || !strings.HasPrefix(lines[5], m.sym.marker) {
+	if lines[1] != m.sym.gutter || lines[4] != m.sym.gutter || !strings.HasPrefix(lines[5], m.sym.marker) {
 		t.Fatalf("divider or summary marker missing: %q", lines[:6])
 	}
 	press(m, "l")
@@ -982,7 +977,7 @@ func TestSidebarFoldsTreeWithoutShiftingNextTicket(t *testing.T) {
 	m.rebuild()
 	press(m, "j")
 	press(m, "j")
-	m.offset = 2
+	m.offset = 3
 	for range 2 {
 		lines := strings.Split(ansi.Strip(m.sidebarView()), "\n")
 		if !strings.Contains(lines[4], "Second") || !strings.HasSuffix(lines[5], "33m") {
@@ -1165,7 +1160,7 @@ func TestInboxScrollAndFailedRefresh(t *testing.T) {
 	press(m, "G")
 	m.Update(inboxMsg{err: fmt.Errorf("lookup failed")})
 	view := ansi.Strip(m.View().Content)
-	if !strings.Contains(strings.Split(view, "\n")[0], "Inbox") || !strings.Contains(view, "Ticket 9") || !strings.Contains(view, "lookup failed") {
+	if !strings.Contains(strings.Split(view, "\n")[0], "INBOX") || !strings.Contains(view, "Ticket 9") || !strings.Contains(view, "lookup failed") {
 		t.Fatal(view)
 	}
 }
