@@ -1,0 +1,45 @@
+internal/config/config.go
+  s_2a46c03773d340::t_3da005dfd2cab0 22-26
+internal/ui/model_test.go
+  s_2a46c03773d340::t_cfb06ccc4dd53d 1154-1170
+  s_2a46c03773d340::t_05ca95ee54dc3d 1077-1123,1171
+examples/config.toml
+  s_2a46c03773d340::t_9a1f6420fe54cd 9-13
+internal/ui/inbox.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 67-73,78,86
+  s_2a46c03773d340::t_fd88cad666b5c5 1-66,74-77,79-85,87-153
+internal/ui/rows.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 31,126-129,135
+  s_2a46c03773d340::t_8b855976645c58 23
+cmd/asanamux/add_test.go
+  s_2a46c03773d340::t_05ca95ee54dc3d 195-206
+  s_2a46c03773d340::t_788741c8448d31 193-194,207
+internal/ui/view.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 59-63,84,94,194-202,204-205
+  s_2a46c03773d340::t_4f119858dec361 43-47,58
+README.md
+  s_2a46c03773d340::t_9a1f6420fe54cd 105-126
+internal/ui/model.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 203,218-220,223,228,332-336,380-398,514,546-550,753-755,762-764
+  s_2a46c03773d340::t_78946c13c298b3 72-83,201-202,204,765-769,775
+cmd/asanamux/add.go
+  s_2a46c03773d340::t_b7a7670acd3c13 22,55-57,74-76
+internal/ui/chrome.go
+  s_2a46c03773d340::t_ec9304e6f7fadc 209-210
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b3e578cd7e5fc677d8bd007848f658573e07b0c8",
+  "prompts": {},
+  "sessions": {
+    "s_2a46c03773d340": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29900-bb22-7df3-acd5-881507094060",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
