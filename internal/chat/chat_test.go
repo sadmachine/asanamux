@@ -310,3 +310,40 @@ func TestStartAddsChatStepPrompt(t *testing.T) {
 		t.Errorf("explore chat got the fix step prompt: %q", got)
 	}
 }
+
+func TestNoContextChat(t *testing.T) {
+	e := setup(t, state.Ticket{ID: "42", Branch: "fix/42"})
+	file, err := HandoffFile(e.starter.Store, "42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("Next steps"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	r := StartRequest{TicketID: "42", Kind: state.KindFix, Provider: "claude", NoContext: true, Extra: "Read this", Handoff: true, Options: map[string]bool{"db": true}, StepPrompt: "Hidden"}
+	c, err := e.starter.Start(context.Background(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := e.respawn(t).Argv
+	b, err := os.ReadFile(flagValue(argv, "-e", "ASANAMUX_PROMPT="))
+	if err != nil || string(b) != "Read this\n\nHandoff note from an earlier chat:\n\nNext steps" {
+		t.Fatalf("%q %v", b, err)
+	}
+	for _, cmd := range e.run.Recorded() {
+		if cmd.Argv[0] == "show" {
+			t.Fatal("fetched ticket")
+		}
+	}
+	st, _ := e.starter.Store.Load()
+	if c.SessionID == "" || len(c.Options) != 0 || c.Dir != e.worktree || st.Ticket("42").Chats[0].ID != c.ID || flagValue(argv, "-e", "ASANA_SESSIONS_TASK=") != "42" {
+		t.Fatalf("%+v", c)
+	}
+	r.Extra, r.Handoff = "", false
+	if _, err := e.starter.Start(context.Background(), r); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(e.respawn(t).Argv, " "), "$(cat") {
+		t.Fatal("empty chat passed a prompt")
+	}
+}

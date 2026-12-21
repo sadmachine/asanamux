@@ -213,3 +213,22 @@ func TestChatDialogEditsPastedContext(t *testing.T) {
 		t.Fatalf("extra %q", got)
 	}
 }
+
+func TestNoContextToggleKeepsFocus(t *testing.T) {
+	m, _ := chatModel(t)
+	press(m, "c")
+	d := m.dialog.(*chatDialog)
+	press(m, "up")
+	press(m, "space")
+	if !d.request().NoContext || len(d.request().Options) != 0 || d.promptParts() != "none" || strings.Contains(m.View().Content, "Update local database") {
+		t.Fatal(m.View().Content)
+	}
+	d.paste(m, "instructions")
+	if d.promptParts() != "extra context" {
+		t.Fatal(d.promptParts())
+	}
+	press(m, "space")
+	if d.request().NoContext || !d.request().Options["db"] {
+		t.Fatalf("%+v", d.request())
+	}
+}

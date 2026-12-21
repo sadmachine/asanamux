@@ -37,7 +37,7 @@ type Starter struct {
 // profile's chat step named after its kind.
 type StartRequest struct {
 	TicketID, Kind, Provider, Model, Effort, Extra, StepPrompt string
-	Handoff                                                    bool
+	Handoff, NoContext                                         bool
 	RememberModel                                              bool
 	Options                                                    map[string]bool
 }
@@ -130,17 +130,26 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	handoffPath := filepath.Join(tdir, "handoff.md")
 	handoff := ""
 	if r.Handoff {
-		b, _ := os.ReadFile(handoffPath)
+		b, err := os.ReadFile(handoffPath)
+		if err != nil {
+			return state.Chat{}, fmt.Errorf("read handoff: %w", err)
+		}
 		handoff = string(b)
 	}
-	var opts []string
-	for _, o := range p.Options {
-		if r.Options[o.ID] {
-			opts = append(opts, o.Prompt)
+	var prompt string
+	if r.NoContext {
+		r.Options = nil
+		prompt = BuildPrompt(r.Extra, "", handoff, "", nil)
+	} else {
+		var opts []string
+		for _, o := range p.Options {
+			if r.Options[o.ID] {
+				opts = append(opts, o.Prompt)
+			}
 		}
+		prompt = BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	}
 	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Model: r.Model, Effort: r.Effort, Dir: dir, Options: r.Options, Created: time.Now()}
-	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	promptFile := filepath.Join(tdir, "chats", c.ID, "prompt.md")
 	if err := os.MkdirAll(filepath.Dir(promptFile), 0o700); err != nil {
 		return c, err
@@ -155,7 +164,11 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	}
 	env := s.env(t, p)
 	env["ASANAMUX_PROMPT"] = promptFile
-	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: append([]string{"sh", "-c", launch, "sh"}, argv...)})
+	script := launch
+	if r.NoContext && prompt == "" {
+		script = `exec "$@"`
+	}
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: append([]string{"sh", "-c", script, "sh"}, argv...)})
 	if err != nil {
 		return c, err
 	}
@@ -239,7 +252,7 @@ func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Cha
 
 func (s Starter) env(t state.Ticket, p config.Profile) map[string]string {
 	handoff, _ := HandoffFile(s.Store, t.ID)
-	env := map[string]string{"ASANAMUX_TICKET_ID": t.ID, "ASANAMUX_BRANCH": t.Branch, "ASANAMUX_WORKTREE": t.Worktree, "ASANAMUX_HANDOFF_FILE": handoff}
+	env := map[string]string{"ASANA_SESSIONS_TASK": t.ID, "ASANAMUX_TICKET_ID": t.ID, "ASANAMUX_BRANCH": t.Branch, "ASANAMUX_WORKTREE": t.Worktree, "ASANAMUX_HANDOFF_FILE": handoff}
 	vars := cmdrun.Vars{"id": t.ID, "branch": t.Branch}
 	for k, v := range p.Env {
 		env[k] = cmdrun.Expand([]string{v}, vars)[0]

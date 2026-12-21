@@ -30,6 +30,7 @@ type chatDialog struct {
 	effort            int
 	last              string // the provider the last chat used
 	extra             textField
+	noContext         bool
 	handoff           *bool  // nil when the ticket has no handoff note
 	handoffInfo       string // the note's length and age
 	options           []config.Option
@@ -98,10 +99,12 @@ func (d *chatDialog) fields() []string {
 	if d.handoff != nil {
 		f = append(f, "handoff")
 	}
-	for _, o := range d.options {
-		f = append(f, "opt:"+o.ID)
+	if !d.noContext {
+		for _, o := range d.options {
+			f = append(f, "opt:"+o.ID)
+		}
 	}
-	return f
+	return append(f, "context")
 }
 
 func (d *chatDialog) request() chat.StartRequest {
@@ -118,6 +121,10 @@ func (d *chatDialog) request() chat.StartRequest {
 	}
 	if d.handoff != nil {
 		r.Handoff = *d.handoff
+	}
+	if d.noContext {
+		r.NoContext = true
+		return r
 	}
 	for k, v := range d.values {
 		r.Options[k] = v
@@ -166,6 +173,9 @@ func (d *chatDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		case field == "effort":
 			d.effort = cycle(d.effort, len(d.effortLevels()))
 			return nil
+		case field == "context" && k == "space":
+			d.noContext = !d.noContext
+			d.focus = len(d.fields()) - 1
 		case field == "handoff" && k == "space":
 			*d.handoff = !*d.handoff
 			return nil
@@ -196,26 +206,32 @@ func (d *chatDialog) kindHelp() string {
 
 // promptParts names what the chat's prompt is built from.
 func (d *chatDialog) promptParts() string {
-	parts := []string{"ticket"}
-	if d.profile.Prompt != "" {
-		parts = append(parts, d.profile.Name+" profile")
-	}
-	kind := d.kinds[d.kind]
-	for _, s := range d.profile.Steps {
-		if s.Type == config.StepChat && s.Key() == kind && s.Prompt != "" {
-			parts = append(parts, kind+" step")
+	var parts []string
+	if !d.noContext {
+		parts = append(parts, "ticket")
+		if d.profile.Prompt != "" {
+			parts = append(parts, d.profile.Name+" profile")
+		}
+		kind := d.kinds[d.kind]
+		for _, s := range d.profile.Steps {
+			if s.Type == config.StepChat && s.Key() == kind && s.Prompt != "" {
+				parts = append(parts, kind+" step")
+			}
 		}
 	}
 	if d.handoff != nil && *d.handoff {
 		parts = append(parts, "handoff")
 	}
 	for _, o := range d.options {
-		if d.values[o.ID] && o.Prompt != "" {
+		if !d.noContext && d.values[o.ID] && o.Prompt != "" {
 			parts = append(parts, o.Label)
 		}
 	}
 	if len(d.extra.value) > 0 {
 		parts = append(parts, "extra context")
+	}
+	if len(parts) == 0 {
+		return "none"
 	}
 	return strings.Join(parts, " + ")
 }
@@ -282,13 +298,16 @@ func (d *chatDialog) render(width, height int, sym symbolSet) string {
 		}
 		line("handoff", "Handoff", sym.check(*d.handoff)+" Include handoff note"+info)
 	}
-	for i, o := range d.options {
-		label := ""
-		if i == 0 {
-			label = "Options"
+	if !d.noContext {
+		for i, o := range d.options {
+			label := ""
+			if i == 0 {
+				label = "Options"
+			}
+			line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 		}
-		line("opt:"+o.ID, label, sym.check(d.values[o.ID])+" "+o.Label)
 	}
+	line("context", "No context", sym.check(d.noContext)+" Skip ticket, profile and step prompts")
 	hints := keyHints(sym, "enter", "start", "tab", "next field", "←→", "choose", "space", "toggle", "esc", "cancel")
 	if focus == "extra" {
 		hints = keyHints(sym, "enter", "start", "tab", "next field", "shift+tab", "previous", "←↑↓→", "move", "esc", "cancel")

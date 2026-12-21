@@ -170,6 +170,12 @@ is unavailable, Codex shows a built-in shortlist. **Default** lets the CLI
 choose. Each agent remembers its last selection. Resuming a chat reuses
 the model you chose when starting it.
 
+For a fresh prompt, press `c`, then `Shift+Tab` and `Space` to enable **No context**.
+Only pasted or typed text and an explicitly selected handoff go into the prompt.
+Leave both empty to open a blank chat. The chat keeps its ticket, working
+directory, provider settings, and environment. asanamux sets `ASANA_SESSIONS_TASK`
+to the ticket ID by default so installed asana-sessions hooks can link it.
+
 Select a stopped chat and press **Enter** to resume it. For Codex, the
 sidebar saves the session ID when the agent source reports the matching
 live tmux pane and directory. With the example config, chats missing an ID
