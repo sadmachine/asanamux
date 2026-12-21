@@ -69,15 +69,18 @@ type Model struct {
 	status      string // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
-	refreshErr     string
-	lastSlow       time.Time
-	width          int
-	height         int
-	dialog         dialog
-	zoomed         bool // the open dialog zoomed the sidebar
-	waitingOpen    bool
-	feedbackClosed bool
-	waitingOffset  int // first visible line below the Waiting header
+	refreshErr              string
+	lastSlow                time.Time
+	width                   int
+	height                  int
+	dialog                  dialog
+	zoomed                  bool // the open dialog zoomed the sidebar
+	inbox                   []candidate
+	inboxOpen, inboxLoading bool
+	inboxErr                string
+	waitingOpen             bool
+	feedbackClosed          bool
+	waitingOffset           int // first visible line below the Waiting header
 	// startingFeedback names the ticket whose initial comment lookup is running.
 	startingFeedback string
 	// lastCleanup is when the last cleanup check started.
@@ -195,7 +198,10 @@ func (m *Model) rebuildAt(cur Row) {
 	if m.feedbackClosed {
 		collapsed = append(collapsed, workflow.WaitingFeedback)
 	}
-	m.rows = buildRows(tickets, m.views, m.expanded, m.repos, cur.TicketID, m.waitingOpen, collapsed...)
+	build := func(focus string) []Row {
+		return append(m.inboxRows(), buildRows(tickets, m.views, m.expanded, m.repos, focus, m.waitingOpen, collapsed...)...)
+	}
+	m.rows = build(cur.TicketID)
 	for i, r := range m.rows {
 		if r.same(cur) {
 			m.cursor = i
@@ -209,14 +215,17 @@ func (m *Model) rebuildAt(cur Row) {
 		}
 	}
 	m.cursor = max(0, min(old, len(m.rows)-1))
+	if cur == (Row{}) && len(m.rows) > 1 && m.rows[0].inboxHeader() {
+		m.cursor = 1
+	}
 	m.move(0)
 	// Start on the first feedback ticket, as before the header was selectable.
-	if cur == (Row{}) && !m.feedbackClosed && m.onCollapsibleHeader() && !m.rows[m.cursor].waitingHeader() {
+	if cur == (Row{}) && !m.feedbackClosed && m.onCollapsibleHeader() && m.rows[m.cursor].Text == groupNames[workflow.WaitingFeedback] {
 		m.cursor++
 	}
 	if r, ok := m.selected(); ok && r.TicketID != cur.TicketID {
 		// The fallback row is a different ticket. Its tree starts below it.
-		m.rows = buildRows(tickets, m.views, m.expanded, m.repos, r.TicketID, m.waitingOpen, collapsed...)
+		m.rows = build(r.TicketID)
 	}
 }
 
@@ -320,7 +329,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}
-		poll := tea.Batch(m.pollSteps(msg.slow), m.animate())
+		var inbox tea.Cmd
+		if msg.slow {
+			inbox = m.refreshInbox()
+		}
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox)
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -355,6 +368,34 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case archivedMsg:
 		return m, m.archived(msg)
+	case sessionsMsg:
+		if m.dialog == msg.dialog {
+			if msg.err != nil {
+				msg.dialog.message = msg.err.Error()
+			} else {
+				msg.dialog.rows = msg.rows
+				msg.dialog.message = "No linked chats"
+			}
+		}
+	case inboxMsg:
+		m.inboxLoading = false
+		if msg.err != nil {
+			m.inboxErr = msg.err.Error()
+		} else {
+			m.inbox = msg.items
+			m.inboxErr = ""
+		}
+		m.rebuild()
+	case addedMsg:
+		if m.dialog == msg.dialog {
+			if msg.err != nil {
+				msg.dialog.busy = false
+				msg.dialog.problem = msg.err.Error()
+				return m, nil
+			}
+			m.closeDialog()
+		}
+		return m, m.refresh()
 	case chatStartedMsg:
 		return m, m.chatStarted(msg)
 	case tea.PasteMsg:
@@ -470,7 +511,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "left", "h", "right", "l":
 		open := k == "right" || k == "l"
 		if m.onCollapsibleHeader() {
-			m.setHeaderOpen(open)
+			return m.setHeaderOpen(open)
 		} else if r, ok := m.selected(); ok {
 			if !open && m.collapseReview(r) {
 				return nil
@@ -502,7 +543,11 @@ func (m *Model) key(k string) tea.Cmd {
 		m.openDialog(&filterDialog{text: textField{value: m.filter, cursor: len(m.filter)}})
 	case "show":
 		if m.onCollapsibleHeader() {
-			m.setHeaderOpen(!m.headerOpen(m.rows[m.cursor]))
+			return m.setHeaderOpen(!m.headerOpen(m.rows[m.cursor]))
+		} else if item := m.candidate(); item != nil {
+			d := &addDialog{item: *item}
+			d.repo.insert(m.deps.Cfg.Inbox.Repo)
+			m.openDialog(d)
 		} else if r, ok := m.selected(); ok {
 			return m.show(r)
 		}
@@ -518,6 +563,10 @@ func (m *Model) key(k string) tea.Cmd {
 			if err := m.openTicket(r.TicketID, false); err != nil {
 				m.openDialog(ticketError(err.Error()))
 			}
+		}
+	case "sessions":
+		if r, ok := m.selected(); ok {
+			return m.openSessions(r.TicketID)
 		}
 	case "chat":
 		if r, ok := m.selected(); ok {
@@ -701,19 +750,29 @@ func (m *Model) onCollapsibleHeader() bool {
 }
 
 func (m *Model) headerOpen(r Row) bool {
+	if r.inboxHeader() {
+		return m.inboxOpen
+	}
 	if r.waitingHeader() {
 		return m.waitingOpen
 	}
 	return !m.feedbackClosed
 }
 
-func (m *Model) setHeaderOpen(open bool) {
-	if m.rows[m.cursor].waitingHeader() {
+func (m *Model) setHeaderOpen(open bool) tea.Cmd {
+	var cmd tea.Cmd
+	if m.rows[m.cursor].inboxHeader() {
+		m.inboxOpen = open
+		if open {
+			cmd = m.refreshInbox()
+		}
+	} else if m.rows[m.cursor].waitingHeader() {
 		m.waitingOpen = open
 	} else {
 		m.feedbackClosed = !open
 	}
 	m.rebuild()
+	return cmd
 }
 
 // selected returns only rows that support ticket actions.
@@ -804,7 +863,7 @@ func (m *Model) focus(pane string) {
 }
 
 func (m *Model) resumable(c state.Chat) bool {
-	return len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
+	return c.Linked || len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
 }
 
 func (m *Model) summaryPane(id string) string {

@@ -37,7 +37,7 @@ type Starter struct {
 // profile's chat step named after its kind.
 type StartRequest struct {
 	TicketID, Kind, Provider, Model, Effort, Extra, StepPrompt string
-	Handoff                                                    bool
+	Handoff, NoContext                                         bool
 	RememberModel                                              bool
 	Options                                                    map[string]bool
 }
@@ -130,17 +130,26 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	handoffPath := filepath.Join(tdir, "handoff.md")
 	handoff := ""
 	if r.Handoff {
-		b, _ := os.ReadFile(handoffPath)
+		b, err := os.ReadFile(handoffPath)
+		if err != nil {
+			return state.Chat{}, fmt.Errorf("read handoff: %w", err)
+		}
 		handoff = string(b)
 	}
-	var opts []string
-	for _, o := range p.Options {
-		if r.Options[o.ID] {
-			opts = append(opts, o.Prompt)
+	var prompt string
+	if r.NoContext {
+		r.Options = nil
+		prompt = BuildPrompt(r.Extra, "", handoff, "", nil)
+	} else {
+		var opts []string
+		for _, o := range p.Options {
+			if r.Options[o.ID] {
+				opts = append(opts, o.Prompt)
+			}
 		}
+		prompt = BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	}
 	c := state.Chat{ID: randomHex(8), Kind: r.Kind, Provider: r.Provider, Model: r.Model, Effort: r.Effort, Dir: dir, Options: r.Options, Created: time.Now()}
-	prompt := BuildPrompt(r.Extra, s.ticketText(ctx, t), handoff, p.Prompt, opts, chatStepPrompt(p, r.Kind), r.StepPrompt)
 	promptFile := filepath.Join(tdir, "chats", c.ID, "prompt.md")
 	if err := os.MkdirAll(filepath.Dir(promptFile), 0o700); err != nil {
 		return c, err
@@ -155,7 +164,11 @@ func (s Starter) Start(ctx context.Context, r StartRequest) (state.Chat, error) 
 	}
 	env := s.env(t, p)
 	env["ASANAMUX_PROMPT"] = promptFile
-	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: append([]string{"sh", "-c", launch, "sh"}, argv...)})
+	script := launch
+	if r.NoContext && prompt == "" {
+		script = `exec "$@"`
+	}
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: env, Argv: append([]string{"sh", "-c", script, "sh"}, argv...)})
 	if err != nil {
 		return c, err
 	}
@@ -198,6 +211,18 @@ func ResumeCommand(c state.Chat, prov config.Provider) []string {
 
 // Resume reopens a stopped chat with its provider's resume command.
 func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Chat, error) {
+	return s.resume(ctx, ticketID, chatID, state.Chat{})
+}
+
+// ResumeLinked lets asana-sessions verify the link, activity and working directory.
+func (s Starter) ResumeLinked(ctx context.Context, ticketID, provider, session string) (state.Chat, error) {
+	if session == "" || (provider != "claude" && provider != "codex") {
+		return state.Chat{}, errors.New("invalid linked session")
+	}
+	return s.resume(ctx, ticketID, "", state.Chat{Provider: provider, SessionID: session, Linked: true})
+}
+
+func (s Starter) resume(ctx context.Context, ticketID, chatID string, c state.Chat) (state.Chat, error) {
 	snap, err := s.Store.Load()
 	if err != nil {
 		return state.Chat{}, err
@@ -206,40 +231,64 @@ func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Cha
 	if t == nil {
 		return state.Chat{}, fmt.Errorf("no ticket %s", ticketID)
 	}
-	var c state.Chat
+	linked := c.Linked
 	for _, ch := range t.Chats {
-		if ch.ID == chatID {
+		if (linked && ch.Provider == c.Provider && ch.SessionID == c.SessionID) || (!linked && ch.ID == chatID) {
 			c = ch
+			break
 		}
 	}
-	prov := s.Cfg.Agent.Providers[c.Provider]
-	argv := ResumeCommand(c, prov)
-	if len(argv) == 0 {
-		return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
+	create := c.ID == "" && linked
+	if create {
+		c.ID, c.Kind, c.Dir, c.Created = randomHex(8), state.KindExplore, t.Repo, time.Now()
+	}
+	dir := c.Dir
+	var argv []string
+	if linked || c.Linked {
+		dir = t.Repo
+		argv = []string{"asana-sessions", "open", ticketID, "--provider", c.Provider, "--session", c.SessionID}
+	} else {
+		argv = ResumeCommand(c, s.Cfg.Agent.Providers[c.Provider])
+		if len(argv) == 0 {
+			return c, errors.New("this chat cannot be resumed: no session id, or its provider has no resume command")
+		}
+		argv = append(argv, agentArgs(c)...)
 	}
 	p, _ := s.Cfg.Profile(t.Profile)
-
-	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: c.Dir, Env: s.env(*t, p),
-		Argv: append(argv, agentArgs(c)...)})
+	previous := c.Pane
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: s.env(*t, p), Argv: argv})
 	if err != nil {
 		return c, err
 	}
 	_, err = s.Store.Update(func(st *state.State) error {
-		if tk := st.Ticket(ticketID); tk != nil {
-			for i := range tk.Chats {
-				if tk.Chats[i].ID == chatID {
-					tk.Chats[i].Pane = c.Pane
-				}
+		tk := st.Ticket(ticketID)
+		if tk == nil || tk.Archived {
+			return fmt.Errorf("ticket %s is no longer open", ticketID)
+		}
+		for i, ch := range tk.Chats {
+			if ch.ID == c.ID && ch.Pane == previous {
+				tk.Chats[i].Pane = c.Pane
+				return nil
+			}
+			if ch.Provider == c.Provider && ch.SessionID == c.SessionID && create {
+				return errors.New("session already tracked")
 			}
 		}
+		if !create {
+			return errors.New("chat changed while resuming")
+		}
+		tk.Chats = append(tk.Chats, c)
 		return nil
 	})
+	if err != nil {
+		_ = s.Tmux.Kill(ctx, c.Pane)
+	}
 	return c, err
 }
 
 func (s Starter) env(t state.Ticket, p config.Profile) map[string]string {
 	handoff, _ := HandoffFile(s.Store, t.ID)
-	env := map[string]string{"ASANAMUX_TICKET_ID": t.ID, "ASANAMUX_BRANCH": t.Branch, "ASANAMUX_WORKTREE": t.Worktree, "ASANAMUX_HANDOFF_FILE": handoff}
+	env := map[string]string{"ASANA_SESSIONS_TASK": t.ID, "ASANAMUX_TICKET_ID": t.ID, "ASANAMUX_BRANCH": t.Branch, "ASANAMUX_WORKTREE": t.Worktree, "ASANAMUX_HANDOFF_FILE": handoff}
 	vars := cmdrun.Vars{"id": t.ID, "branch": t.Branch}
 	for k, v := range p.Env {
 		env[k] = cmdrun.Expand([]string{v}, vars)[0]

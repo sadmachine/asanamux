@@ -102,6 +102,28 @@ checks that the new binary loads your config, then restarts itself and the
 ticket summaries on it. Chats, steps, and Hunk windows keep running. When
 the check fails, the sidebar stays and shows the error.
 
+### Inbox
+
+Set an asanamate filter in your asanamux config to pin **Inbox** above the queue.
+
+```toml
+[inbox]
+filter = "is:open"
+repo = "~/Sites/ops/ficpa" # Optional starting value for the checkout field
+```
+
+Inbox starts collapsed. Press `g`, then `Enter` to expand it. It refreshes on
+expansion and every minute using `asanamate list --filter`. Open and archived
+asanamux tickets are excluded. An empty filter disables the Inbox.
+
+Press `Enter` on a candidate, confirm the checkout path, and tab to the branch
+field. A fix chat needs a branch. Press `Enter` to add and select the ticket
+or `Esc` to cancel. Promotion runs `asanamux add --select --new-only`, so a
+concurrent addition cannot overwrite existing work. Configure `ticket.show`
+to fetch ticket text for chats. Promotion saves no offline context file.
+
+### Queue
+
 The sidebar groups tickets into **Needs you** (an agent waiting, a step
 ready or failed, a reply, a draft waiting, or done but unpushed), **Working**,
 **Waiting for feedback**, **Done**, and **Waiting**. The **Waiting** section
@@ -147,6 +169,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `enter` | show the row and focus it: a chat, a commit in Hunk, a running step, or a step's newest chat; on a ticket, the waiting or idle chat it needs you for, else the ticket summary, which keeps focus in the sidebar; resumes a stopped chat; never runs a step |
 | `T` | toggle the highlighted ticket’s own reader beside the work pane using `ticket.read` |
 | `c` | start a chat: fix (in the ticket worktree) or explore (in the repo, no branch); the form says what the prompt is built from, and its extra context takes pasted text, line breaks kept |
+| `C` | choose a linked conversation from asana-sessions and resume it |
 | `n` | run the selected step, inspect a blocked MR, or confirm a repeat of a completed step. On the ticket row, run the next ready step. If a chat step has an existing chat, confirm with `Enter` to mark it done and start the step named in the dialog, or cancel with `Esc` |
 | `x` | mark the selected step done, skipped, or back to computed |
 | `r` | open the first unreviewed commit, or show all reviewed commits and open the first |
@@ -170,6 +193,18 @@ is unavailable, Codex shows a built-in shortlist. **Default** lets the CLI
 choose. Each agent remembers its last selection. Resuming a chat reuses
 the model you chose when starting it.
 
+For a fresh prompt, press `c`, then `Shift+Tab` and `Space` to enable **No context**.
+Only pasted or typed text and an explicitly selected handoff go into the prompt.
+Leave both empty to open a blank chat. The chat keeps its ticket, working
+directory, provider settings, and environment. asanamux sets `ASANA_SESSIONS_TASK`
+to the ticket ID by default so installed asana-sessions hooks can link it.
+
+Press `C` on a ticket or any of its rows to list linked Claude and Codex chats.
+Use `j`/`k` or the arrows and press `Enter`. A live local pane gets focus.
+Otherwise `asana-sessions open` checks the link and activity, then resumes in
+the original directory. Follow any confirmation prompts in the pane.
+Newly imported chats appear under **chats** as explore chats.
+
 Select a stopped chat and press **Enter** to resume it. For Codex, the
 sidebar saves the session ID when the agent source reports the matching
 live tmux pane and directory. With the example config, chats missing an ID
@@ -188,7 +223,7 @@ During review, Hunk shows the subject. The description appears below the diff
 and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
 for commits without a body. Press `+` in the sidebar to read the full message.
 
-Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another

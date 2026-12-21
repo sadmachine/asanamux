@@ -40,7 +40,11 @@ func (m *Model) sidebarView() string {
 	// The keys for the selected row are in the tmux status line; the
 	// sidebar's last line is kept for what the last action said.
 	var foot []string
-	if msg := cmp.Or(m.status, m.refreshErr); msg != "" {
+	inboxErr := ""
+	if m.inboxOpen {
+		inboxErr = m.inboxErr
+	}
+	if msg := cmp.Or(m.status, inboxErr, m.refreshErr); msg != "" {
 		foot = append(foot, warn.Render(" "+truncate(msg, m.width-1)))
 	}
 	if box := m.inlineView(); box != "" {
@@ -50,6 +54,12 @@ func (m *Model) sidebarView() string {
 	lines := m.lines()
 	if len(lines) == 0 {
 		return strings.Join(append([]string{m.emptyView(room)}, foot...), "\n")
+	}
+	var pinned []string
+	if room > 1 && m.rows[0].inboxHeader() {
+		pinned = []string{lines[0].text}
+		lines = lines[1:]
+		room--
 	}
 	shown := make([]string, room)
 	i := slices.IndexFunc(lines, func(l line) bool { return l.row >= 0 && m.rows[l.row].waitingHeader() })
@@ -71,7 +81,7 @@ func (m *Model) sidebarView() string {
 		m.waitingOffset = m.drawLines(body, waiting, m.waitingOffset)
 	}
 	m.offset = m.drawLines(shown[:room], lines, m.offset)
-	return strings.Join(append(shown, foot...), "\n")
+	return strings.Join(append(append(pinned, shown...), foot...), "\n")
 }
 
 // lines draws every row; the selected row's lines get the selection bar and
@@ -81,7 +91,7 @@ func (m *Model) lines() []line {
 	for i, r := range m.rows {
 		if i > 0 {
 			switch {
-			case r.Kind == GroupHeader && !r.waitingHeader():
+			case r.Kind == GroupHeader && !r.waitingHeader() && !m.rows[i-1].inboxHeader():
 				out = append(out, line{row: -1})
 			case r.Kind == TicketRow && m.rows[i-1].Kind != GroupHeader:
 				out = append(out, line{border.Render(strings.Repeat(m.sym.rule, m.width)), -1})
@@ -181,8 +191,18 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 				prefix = working.Render(" -")
 			}
 		}
-		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(fmt.Sprint(r.Count)) + " "
+		count := fmt.Sprint(r.Count)
+		if r.inboxHeader() {
+			if m.inboxLoading {
+				count += "…"
+			} else if m.inboxErr != "" {
+				count += " !"
+			}
+		}
+		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(count) + " "
 		return []string{head + border.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
+	case CandidateRow:
+		return []string{mark + " " + muted.Render(shortID(r.Text)) + " " + r.candidate.Title}
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:

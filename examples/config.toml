@@ -6,6 +6,11 @@
 # else ascii.
 # symbols = "nerd"
 
+# Pin a collapsed Inbox using the same filter language as asanamate list.
+# [inbox]
+# filter = "is:open"
+# repo = "~/Sites/ops/ficpa" # Optional default checkout for new tickets
+
 [ticket]
 # Open the interactive ticket reader.
 read = ["asanamate", "read", "{id}"]

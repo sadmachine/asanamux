@@ -19,6 +19,7 @@ import (
 // runAdd hands a ticket to asanamux, or updates one already handed over.
 func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Config, run cmdrun.Runner, stdout io.Writer) error {
 	fs := flag.NewFlagSet("add", flag.ContinueOnError)
+	newOnly := fs.Bool("new-only", false, "refuse to update an existing ticket")
 	selectTicket := fs.Bool("select", false, "select the ticket in the sidebar")
 	id := fs.String("id", "", "ticket id (required)")
 	title := fs.String("title", "", "ticket title (required)")
@@ -51,6 +52,9 @@ func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Confi
 		return fmt.Errorf("add: %w", err)
 	}
 	var ctxPath string
+	if *newOnly && *contextFile != "" {
+		return errors.New("add: --new-only cannot replace a context file")
+	}
 	if *contextFile != "" {
 		b, err := os.ReadFile(*contextFile)
 		if err != nil {
@@ -67,6 +71,9 @@ func runAdd(ctx context.Context, args []string, st state.Store, cfg config.Confi
 	}
 	_, err = st.Update(func(s *state.State) error {
 		t := s.Ticket(*id)
+		if *newOnly && t != nil {
+			return fmt.Errorf("ticket %s already exists", *id)
+		}
 		if t == nil {
 			s.Tickets = append(s.Tickets, state.Ticket{ID: *id, Added: time.Now()})
 			t = &s.Tickets[len(s.Tickets)-1]

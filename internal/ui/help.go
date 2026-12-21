@@ -27,6 +27,7 @@ var actions = []action{
 	{name: "feedback", group: "Ticket", help: "wait for feedback / cancel"},
 	{name: "acknowledge", group: "Ticket", help: "acknowledge a reply"},
 	{name: "chat", group: "Ticket", help: "new chat"},
+	{name: "sessions", group: "Ticket", help: "resume linked chat"},
 	{name: "archive", group: "Ticket", help: "archive…"},
 	{name: "next", group: "Steps", help: "run this or the next step"},
 	{name: "mark", group: "Steps", help: "mark done or skipped", rows: []RowKind{StepRow}},
