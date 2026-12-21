@@ -1,0 +1,25 @@
+internal/workflow/workflow.go
+  s_e84f34faa1b372::t_a699af082dbcb3 42-46
+internal/workflow/workflow_test.go
+  s_e84f34faa1b372::t_a1a2ac1f468635 233-241
+internal/status/status_test.go
+  s_e84f34faa1b372::t_a1a2ac1f468635 1-81
+internal/status/status.go
+  s_e84f34faa1b372::t_a699af082dbcb3 1-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "50066c895a62643d770cc3d74b2d32c3d893bd43",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
