@@ -1,0 +1,49 @@
+cmd/asanamux/status_test.go
+  s_e84f34faa1b372::t_42b92631efaca9 4,6,11-13,15,87-126
+internal/ui/model.go
+  s_e84f34faa1b372::t_5244354f6b6e70 345,354,452-457,469,471-489,491-496
+  s_e84f34faa1b372::t_2775193efc24e0 470,490
+  s_e84f34faa1b372::t_501408516aa7ac 497
+internal/tmux/tmux_test.go
+  s_e84f34faa1b372::t_5244354f6b6e70 193-202
+internal/ui/chrome.go
+  s_e84f34faa1b372::t_2775193efc24e0 20
+  s_e84f34faa1b372::t_5244354f6b6e70 24-26,72-76,90
+cmd/asanamux/main.go
+  s_e84f34faa1b372::t_5244354f6b6e70 26,57
+  s_e84f34faa1b372::t_52f988a0a2d450 77-79
+internal/ui/model_test.go
+  s_e84f34faa1b372::t_42b92631efaca9 1303-1399
+CHANGELOG.md
+  s_e84f34faa1b372::t_599f83f8e97f37 7-11
+internal/tmux/tmux.go
+  s_e84f34faa1b372::t_5244354f6b6e70 297-302
+cmd/asanamux/next.go
+  s_e84f34faa1b372::t_5244354f6b6e70 1-34
+scripts/test-plugin.sh
+  s_e84f34faa1b372::t_4141489c1833a2 14
+  s_e84f34faa1b372::t_04282f195fbb05 15-17
+internal/state/state.go
+  s_e84f34faa1b372::t_5244354f6b6e70 21
+asanamux.tmux
+  s_e84f34faa1b372::t_4141489c1833a2 4-9,11-15
+README.md
+  s_e84f34faa1b372::t_ff5cf79db92750 65-66,69
+  s_e84f34faa1b372::t_599f83f8e97f37 53-64,67-68,70-71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4ce00dc0164eabb1bc9f917780851533c45a348d",
+  "prompts": {},
+  "sessions": {
+    "s_e84f34faa1b372": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d11ba460-b48f-42e2-9460-a3a4d3bc3aa9",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
