@@ -405,7 +405,11 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 	case sel:
 		title = bold.Render(title)
 	}
-	head := m.spread(mark+a.glyph+" "+title, muted.Render(shortID(t.ID)))
+	tag := muted.Render(shortID(t.ID))
+	if m.dirty[t.ID] {
+		tag = warn.Render(m.sym.dirty) + " " + tag
+	}
+	head := m.spread(mark+a.glyph+" "+title, tag)
 	if v.Group == workflow.DoneGroup {
 		return []string{head}
 	}

@@ -1164,3 +1164,17 @@ func TestInboxScrollAndFailedRefresh(t *testing.T) {
 		t.Fatal(view)
 	}
 }
+
+// A ticket whose worktree has uncommitted changes shows the dirty mark
+// before its ID.
+func TestDirtyMarkerOnTicketRow(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	head := func() string { return strings.TrimRight(ansi.Strip(m.renderTicket("1", " ", false)[0]), " ") }
+	if strings.HasSuffix(head(), "* 1") {
+		t.Fatalf("clean ticket marked: %q", head())
+	}
+	m.dirty = map[string]bool{"1": true}
+	if !strings.HasSuffix(head(), "* 1") {
+		t.Fatalf("dirty ticket not marked: %q", head())
+	}
+}

@@ -67,3 +67,16 @@ func TestSummaryWelcome(t *testing.T) {
 		}
 	}
 }
+
+// A ticket with uncommitted changes says so in the Repos card, even before
+// it has commits.
+func TestSummaryShowsUncommitted(t *testing.T) {
+	m, _, _ := reviewModel(t)
+	s := NewSummary(m.deps, "42")
+	s.m.apply(snapshotMsg{state: m.st, dirty: map[string]bool{"42": true}})
+	s.Update(tea.WindowSizeMsg{Width: 120, Height: 50})
+	view := ansi.Strip(s.View().Content)
+	if !strings.Contains(view, "Repos") || !strings.Contains(view, "uncommitted changes") {
+		t.Fatalf("want uncommitted changes in\n%s", view)
+	}
+}

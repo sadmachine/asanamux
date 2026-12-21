@@ -93,7 +93,7 @@ passes through.
 
 A ticket with nothing of its own to show opens its summary card: its
 steps left to right, what to do next and the sidebar key for it, and
-cards for its repos, commits and their review, handoff note, chats, merge
+cards for its repos and any uncommitted changes, commits and their review, handoff note, chats, merge
 requests, and ticket details. With no ticket selected, the work pane
 welcomes you with a check of the tools asanamux runs.
 
@@ -134,7 +134,8 @@ Every other section starts expanded. Select any section header and press
 `enter` to toggle it. Polling continues while collapsed. Failed checks and merge conflicts move to **Needs you**.
 
 Each ticket that is not done takes two lines: its title and the
-last four digits of its ID, then a bar with one cell per step and why the
+last four digits of its ID, marked `±` when its worktree or a nested
+repo has uncommitted changes, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
 with the key that answers it. Working chats show their age on the right.
 A thin line separates tickets within each group.

@@ -105,6 +105,31 @@ func TestCleanDetectsUntracked(t *testing.T) {
 	}
 }
 
+// Dirty looks at the worktree and every nested repo the patterns match.
+func TestDirty(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "site")
+	cloneAt(t, root)
+	_ = os.WriteFile(filepath.Join(root, ".gitignore"), []byte("vendor/\n"), 0o644)
+	git(t, root, "add", ".gitignore")
+	git(t, root, "commit", "-q", "-m", "ignore vendor")
+	pkg := filepath.Join(root, "vendor", "x", "pkg")
+	cloneAt(t, pkg)
+	if dirty, err := facts().Dirty(context.Background(), root, []string{"vendor/x/*"}); err != nil || dirty {
+		t.Fatalf("clean: %v %v", dirty, err)
+	}
+	_ = os.WriteFile(filepath.Join(pkg, "new.txt"), []byte("x"), 0o644)
+	if dirty, err := facts().Dirty(context.Background(), root, []string{"vendor/x/*"}); err != nil || !dirty {
+		t.Fatalf("untracked in nested repo: %v %v", dirty, err)
+	}
+	if dirty, _ := facts().Dirty(context.Background(), root, nil); dirty {
+		t.Fatal("unlisted nested repo counted")
+	}
+	// A removed worktree has nothing uncommitted and is no refresh error.
+	if dirty, err := facts().Dirty(context.Background(), filepath.Join(root, "gone"), nil); err != nil || dirty {
+		t.Fatalf("missing worktree: %v %v", dirty, err)
+	}
+}
+
 // recorder runs commands for real and remembers them.
 type recorder struct {
 	cmdrun.Exec

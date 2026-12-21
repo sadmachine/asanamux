@@ -51,6 +51,7 @@ type Model struct {
 	st          state.State
 	views       map[string]workflow.View
 	repos       map[string][]gitfacts.Repo
+	dirty       map[string]bool // tickets whose worktree has uncommitted changes
 	agents      map[string]agentsrc.Row
 	prs         []prs.PR
 	panes       map[string]tmux.PaneInfo
@@ -154,7 +155,7 @@ func (m *Model) refresh() tea.Cmd {
 // apply takes in a refresh's results and rebuilds the rows, keeping the
 // cursor on the same row.
 func (m *Model) apply(s snapshotMsg) {
-	m.st, m.repos, m.agents, m.prs = s.state, s.repos, s.agents, s.prs
+	m.st, m.repos, m.dirty, m.agents, m.prs = s.state, s.repos, s.dirty, s.agents, s.prs
 	if s.panes != nil {
 		m.panes = s.panes
 		m.syncDescription()

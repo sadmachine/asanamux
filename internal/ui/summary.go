@@ -257,7 +257,14 @@ func (s *Summary) next(t *state.Ticket, w int) string {
 func (s *Summary) reposCard(t *state.Ticket) string {
 	m := s.m
 	repos := m.repos[t.ID]
+	dirty := ""
+	if m.dirty[t.ID] {
+		dirty = "\n" + warn.Render("uncommitted changes")
+	}
 	if len(repos) == 0 {
+		if dirty != "" {
+			return "Repos" + dirty
+		}
 		return ""
 	}
 	nameW := 4
@@ -274,7 +281,7 @@ func (s *Summary) reposCard(t *state.Ticket) string {
 		}
 		fmt.Fprintf(&b, "\n%-*s  %-7d  %s  %s", nameW, r.Rel, len(r.Commits), unpushed, viewing.Render(m.repoLabel(t, r.Rel)))
 	}
-	return b.String()
+	return b.String() + dirty
 }
 
 func (s *Summary) commitsCard(t *state.Ticket) string {

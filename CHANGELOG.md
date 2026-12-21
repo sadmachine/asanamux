@@ -4,6 +4,10 @@
 
 ### New
 
+**See uncommitted work in asanamux.** A `±` before a ticket's ID means its
+worktree or a nested repo has uncommitted changes. The ticket summary's
+Repos card says so too.
+
 **Open asanamux from tmux.** Install the TPM plugin and press prefix then `a`.
 
 **Choose your ticket reader and draft editor.** Set `ticket.read` and `comment.review` in config.
