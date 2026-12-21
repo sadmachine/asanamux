@@ -90,3 +90,59 @@ func TestChromeSetsOnlyChanges(t *testing.T) {
 		t.Fatalf("an animation frame set tmux options: %q", ft.called("tmux set-option")[before:])
 	}
 }
+
+func paletteModel(t *testing.T) *Model {
+	t.Helper()
+	m, _ := newTestModel(t, &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}, state.Ticket{ID: "42", Title: "t", Profile: "default"})
+	m.width, m.height = 80, 30
+	press(m, ":")
+	return m
+}
+
+// The palette lists actions whose name or help holds the typed text.
+func TestPaletteFilters(t *testing.T) {
+	m := paletteModel(t)
+	typeText(m, "rev")
+	d, ok := m.dialog.(*paletteDialog)
+	if !ok {
+		t.Fatalf("dialog %T", m.dialog)
+	}
+	var names []string
+	for _, a := range d.matches() {
+		names = append(names, a.name)
+	}
+	got := strings.Join(names, " ")
+	if !strings.Contains(got, "review") || !strings.Contains(got, "reviewed") || strings.Contains(got, "archive") {
+		t.Fatalf("matches %q", got)
+	}
+	if view := ansi.Strip(m.View().Content); !strings.Contains(view, "mark reviewed") {
+		t.Fatalf("view:\n%s", view)
+	}
+}
+
+func TestPaletteRunsAction(t *testing.T) {
+	m := paletteModel(t)
+	typeText(m, "keys")
+	press(m, "enter")
+	if _, ok := m.dialog.(*helpDialog); !ok {
+		t.Fatalf("dialog %T", m.dialog)
+	}
+}
+
+// An action that does not work on the selected row is listed but does not run.
+func TestPaletteDisabledOnWrongRow(t *testing.T) {
+	m := paletteModel(t)
+	typeText(m, "mark reviewed")
+	press(m, "enter")
+	if _, ok := m.dialog.(*paletteDialog); !ok {
+		t.Fatalf("dialog %T", m.dialog)
+	}
+}
+
+func TestPaletteEscCloses(t *testing.T) {
+	m := paletteModel(t)
+	press(m, "esc")
+	if m.dialog != nil || m.zoomed {
+		t.Fatalf("dialog %T zoomed %v", m.dialog, m.zoomed)
+	}
+}

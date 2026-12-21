@@ -218,6 +218,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | `K` | look for merged worktrees to remove now |
 | `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
 | `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
+| `:` | open the command palette: type part of an action's name or description, choose it with `↑`/`↓`, and press `enter` to run it; actions that do not work on the selected row are dimmed |
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
 | `q` | detach |
 
@@ -260,9 +261,9 @@ for commits without a body. Press `+` in the sidebar to read the full message.
 
 Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `last_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
-`cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
+`cleanup`, `archive`, `reload`, `palette`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `prev_ticket`, `next_ticket`, `last_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `last_ticket`, `palette`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 

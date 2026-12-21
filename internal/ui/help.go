@@ -41,6 +41,7 @@ var actions = []action{
 	{name: "note", group: "Review", help: "note to fix chat", rows: []RowKind{CommitRow}},
 	{name: "cleanup", group: "Session", help: "clean worktrees"},
 	{name: "reload", group: "Session", help: "reload asanamux"},
+	{name: "palette", group: "Session", help: "command palette"},
 	{name: "help", group: "Session", help: "these keys"},
 	{name: "quit", group: "Session", help: "detach"},
 }

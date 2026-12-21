@@ -4,6 +4,9 @@
 
 ### New
 
+**Run any sidebar action by name.** Press `:` to open the command palette,
+type part of an action, and press `enter` to run it.
+
 **Toggle between two tickets.** Press `tab` in the sidebar to return to the
 ticket you had open before; press it again to go back.
 

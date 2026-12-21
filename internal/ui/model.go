@@ -669,6 +669,8 @@ func (m *Model) runAction(name string) tea.Cmd {
 		return m.findCleanup(true)
 	case "help":
 		m.openHelp()
+	case "palette":
+		m.openPalette()
 	case "reload":
 		return m.reload()
 	case "quit":
