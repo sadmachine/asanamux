@@ -110,6 +110,14 @@ func (m *Model) switchTicket(id string) {
 		ticket := m.active
 		if info.ReaderTicket != "" {
 			ticket = info.ReaderTicket
+			if m.active == "" && m.ticket(ticket) == nil {
+				// An Inbox ticket has no layout to come back to.
+				if m.fail(client.Kill(ctx, pane)) {
+					return
+				}
+				delete(m.panes, pane)
+				continue
+			}
 		}
 		if ticket != "" {
 			if m.fail(client.ParkSplit(ctx, pane, "split/"+ticket)) {

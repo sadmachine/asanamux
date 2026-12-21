@@ -45,8 +45,9 @@ var groupNames = map[workflow.Group]string{
 }
 
 // sectionColors are the ANSI colors of each section's header band and
-// gutter; other sections (Inbox, Working, Waiting) use 14.
+// gutter; other sections (Working, Waiting) use 14.
 var sectionColors = map[string]string{
+	"Inbox":                              "4",
 	groupNames[workflow.NeedsYou]:        "3",
 	groupNames[workflow.WaitingFeedback]: "5",
 	groupNames[workflow.DoneGroup]:       "2",

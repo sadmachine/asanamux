@@ -217,6 +217,7 @@ func (m *Model) hints() [][2]string {
 		}
 	case m.candidate() != nil:
 		add("show", "add ticket")
+		add("ticket", "ticket")
 	case !ok:
 		add("reload", "reload")
 	case r.Kind == CommitRow:
