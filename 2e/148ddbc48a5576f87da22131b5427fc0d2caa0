@@ -1,0 +1,42 @@
+internal/ui/model_test.go
+  s_2a46c03773d340::t_cfb06ccc4dd53d 1097-1106
+  s_2a46c03773d340::t_05ca95ee54dc3d 1076-1096
+internal/ui/dialog_sessions.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 82-84
+  s_2a46c03773d340::t_40bd699c8d7d4b 1-81,85-130
+internal/ui/help.go
+  s_2a46c03773d340::t_3da005dfd2cab0 30
+internal/chat/chat.go
+  s_2a46c03773d340::t_8c8a00234fa782 214-225,234,236,238,241-255,258-259,264-271,273-278,280,283-285
+README.md
+  s_2a46c03773d340::t_9a1f6420fe54cd 150,180-185,204
+internal/ui/refresh.go
+  s_2a46c03773d340::t_9a1f6420fe54cd 4,6,10-11,201-215
+internal/chat/chat_test.go
+  s_2a46c03773d340::t_05ca95ee54dc3d 351-368
+  s_2a46c03773d340::t_788741c8448d31 350,369
+internal/state/state.go
+  s_2a46c03773d340::t_3da005dfd2cab0 72
+internal/config/config.go
+  s_2a46c03773d340::t_a5e30b6132d7df 144,153
+internal/ui/chrome.go
+  s_2a46c03773d340::t_64dfa8cd4bd528 250-252
+internal/ui/model.go
+  s_2a46c03773d340::t_9e19d3a8d1bf4d 358-366,531-534,820
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2e148ddbc48a5576f87da22131b5427fc0d2caa0",
+  "prompts": {},
+  "sessions": {
+    "s_2a46c03773d340": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a29900-bb22-7df3-acd5-881507094060",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
