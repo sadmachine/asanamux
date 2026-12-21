@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -1148,6 +1149,26 @@ func TestLinkedChatFocusesLivePane(t *testing.T) {
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	if cmd != nil || m.shown != "%9" || len(ft.called("tmux respawn-pane")) != 0 {
 		t.Fatalf("shown %s, started another pane: %v", m.shown, cmd != nil)
+	}
+}
+
+func TestInboxRowDetails(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	m.deps.Now = func() time.Time { return time.Date(2026, 12, 21, 23, 0, 0, 0, time.Local) }
+	m.width = 40
+	var item candidate
+	if err := json.Unmarshal([]byte(`{"gid":"123456789","name":"Fix nav","due_on":"2026-12-19","memberships":[{"project":{"name":"Website"},"section":{"name":"New"}}]}`), &item); err != nil {
+		t.Fatal(err)
+	}
+	got := ansi.Strip(strings.Join(m.renderCandidate(&item, "|", false), "\n"))
+	want := "|o Fix nav                         ·6789\n|  Website · New                 2d late"
+	if got != want {
+		t.Fatalf("got\n%s\nwant\n%s", got, want)
+	}
+	for due, want := range map[string]string{"": "", "2026-12-21": "today", "2026-12-22": "tomorrow", "2026-12-23": "Wed", "2026-12-28": "Dec 28", "2027-01-04": "Jan 4 2027"} {
+		if got := ansi.Strip(dueLabel(due, m.deps.Now())); got != want {
+			t.Errorf("due %q: got %q, want %q", due, got, want)
+		}
 	}
 }
 

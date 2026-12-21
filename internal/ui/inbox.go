@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/sadmachine/asanamux/internal/cmdrun"
@@ -16,6 +17,67 @@ type candidate struct {
 	ID    string `json:"gid"`
 	Title string `json:"name"`
 	URL   string `json:"permalink_url"`
+	Due   string `json:"due_on"` // YYYY-MM-DD, or empty
+	// Memberships are the projects holding the ticket and its section in each.
+	Memberships []struct {
+		Project struct {
+			Name string `json:"name"`
+		} `json:"project"`
+		Section struct {
+			Name string `json:"name"`
+		} `json:"section"`
+	} `json:"memberships"`
+}
+
+// place names the ticket's first project and its section there.
+func (c *candidate) place() string {
+	if len(c.Memberships) == 0 {
+		return ""
+	}
+	in := c.Memberships[0]
+	place := singleLine(in.Project.Name)
+	if section := singleLine(in.Section.Name); section != "" {
+		place = strings.TrimPrefix(place+" · "+section, " · ")
+	}
+	return place
+}
+
+// dueLabel says how soon a YYYY-MM-DD date is, colored once it is urgent.
+func dueLabel(due string, now time.Time) string {
+	day, err := time.Parse(time.DateOnly, due)
+	if err != nil {
+		return ""
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	switch days := int(day.Sub(today).Hours() / 24); {
+	case days < 0:
+		return errStyle.Render(fmt.Sprintf("%dd late", -days))
+	case days == 0:
+		return warn.Render("today")
+	case days == 1:
+		return muted.Render("tomorrow")
+	case days < 7:
+		return muted.Render(day.Format("Mon"))
+	case day.Year() != today.Year():
+		return muted.Render(day.Format("Jan 2 2006"))
+	default:
+		return muted.Render(day.Format("Jan 2"))
+	}
+}
+
+// renderCandidate draws an Inbox ticket like a queued one: its title and ID,
+// then where it lives and when it is due, if known.
+func (m *Model) renderCandidate(c *candidate, mark string, sel bool) []string {
+	title := c.Title
+	if sel {
+		title = bold.Render(title)
+	}
+	out := []string{m.spread(mark+muted.Render(m.sym.pending)+" "+title, muted.Render(ShortID(c.ID)))}
+	place, due := c.place(), dueLabel(c.Due, m.deps.Now())
+	if place != "" || due != "" {
+		out = append(out, m.spread(mark+"  "+muted.Render(place), due))
+	}
+	return out
 }
 
 type inboxMsg struct {

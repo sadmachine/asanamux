@@ -98,7 +98,7 @@ func (m *Model) lines() []line {
 				if !r.waitingHeader() && !m.rows[i-1].inboxHeader() {
 					out = append(out, line{row: -1})
 				}
-			case r.Kind == TicketRow || m.rows[i-1].Kind == GroupHeader:
+			case r.Kind == TicketRow || r.Kind == CandidateRow || m.rows[i-1].Kind == GroupHeader:
 				out = append(out, line{m.gutter(r), -1})
 			}
 		}
@@ -222,7 +222,7 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 		head := mark + fg.Render(prefix) + band.Render(" "+strings.ToUpper(r.Text)+" "+count+" ") + " "
 		return []string{head + fg.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
 	case CandidateRow:
-		return []string{mark + " " + muted.Render(ShortID(r.Text)) + " " + r.candidate.Title}
+		return m.renderCandidate(r.candidate, mark, sel)
 	case TicketRow:
 		return m.renderTicket(r.TicketID, mark, sel)
 	case ChatsHeader:
