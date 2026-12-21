@@ -69,9 +69,9 @@ func (m *Model) sidebarView() string {
 		header, waiting := lines[i], lines[i+1:]
 		lines = lines[:i]
 		height := max(room-i, (room+1)/2)
-		// Keep room for a two-line ticket in the focused section.
+		// Keep room for the gap and a two-line ticket in the focused section.
 		if m.cursor > header.row {
-			height = max(height, min(room, 3))
+			height = max(height, min(room, 4))
 		} else if m.cursor < header.row {
 			height = min(height, max(1, room-2))
 		}
@@ -90,11 +90,15 @@ func (m *Model) lines() []line {
 	var out []line
 	for i, r := range m.rows {
 		if i > 0 {
+			// Gaps, not rules, part sections and tickets, so only section
+			// headers draw lines.
 			switch {
-			case r.Kind == GroupHeader && !r.waitingHeader() && !m.rows[i-1].inboxHeader():
+			case r.Kind == GroupHeader:
+				if !r.waitingHeader() && !m.rows[i-1].inboxHeader() {
+					out = append(out, line{row: -1})
+				}
+			case r.Kind == TicketRow || m.rows[i-1].Kind == GroupHeader:
 				out = append(out, line{row: -1})
-			case r.Kind == TicketRow && m.rows[i-1].Kind != GroupHeader:
-				out = append(out, line{border.Render(strings.Repeat(m.sym.rule, m.width)), -1})
 			}
 		}
 		sel := i == m.cursor && selectable(r)
@@ -138,8 +142,11 @@ func (m *Model) scrollOffset(lines []line, room, offset int) int {
 	if last-first >= room {
 		return first
 	}
-	if r := lines[first].row; first > 0 && r > 0 && m.rows[r-1].Kind == GroupHeader {
-		first--
+	if r := lines[first].row; r > 0 && m.rows[r-1].Kind == GroupHeader {
+		// Back past the gap to the header, when it is in this list.
+		for first > 0 && lines[first].row != r-1 {
+			first--
+		}
 	}
 	return max(min(offset, first), last-room+1)
 }
@@ -175,21 +182,14 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 	}
 	switch r.Kind {
 	case GroupHeader:
-		style := working.Render
-		prefix := border.Render(strings.Repeat(m.sym.sectionRule, 2))
-		switch r.Text {
-		case groupNames[workflow.NeedsYou]:
-			style = warn.Render
-		case groupNames[workflow.DoneGroup]:
-			style = okStyle.Render
-		case groupNames[workflow.WaitingFeedback]:
-			style = muted.Render
-		}
-		if r.collapsible() {
-			prefix = working.Render(" +")
-			if m.headerOpen(r) {
-				prefix = working.Render(" -")
-			}
+		// A filled band in the section's color, so headers never read as
+		// ticket text or dividers.
+		color := lipgloss.Color(cmp.Or(sectionColors[r.Text], "14"))
+		fg := lipgloss.NewStyle().Foreground(color)
+		band := lipgloss.NewStyle().Background(color).Foreground(lipgloss.Color("0")).Bold(true)
+		prefix := "+ "
+		if m.headerOpen(r) {
+			prefix = "- "
 		}
 		count := fmt.Sprint(r.Count)
 		if r.inboxHeader() {
@@ -199,8 +199,8 @@ func (m *Model) renderRow(r Row, sel bool) []string {
 				count += " !"
 			}
 		}
-		head := mark + prefix + " " + style(r.Text) + " " + muted.Render(count) + " "
-		return []string{head + border.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
+		head := mark + fg.Render(prefix) + band.Render(" "+strings.ToUpper(r.Text)+" "+count+" ") + " "
+		return []string{head + fg.Render(strings.Repeat(m.sym.sectionRule, max(0, m.width-lipgloss.Width(head))))}
 	case CandidateRow:
 		return []string{mark + " " + muted.Render(shortID(r.Text)) + " " + r.candidate.Title}
 	case TicketRow:

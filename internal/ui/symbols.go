@@ -37,7 +37,7 @@ var (
 		branch: "|-", last: "`-", pipe: "|", full: "#", empty: ".", enter: "enter", border: lipgloss.ASCIIBorder(),
 		states: map[string]string{"waiting": "!", "working": "~", "completed": "+", "idle": "o", "unknown": "?", "stopped": "."}}
 	unicodeSymbols = asciiSymbols.with(symbolSet{waiting: "◷", pending: "○", ready: "▶", done: "✓", skipped: "–", failed: "✖", open: "□", next: "◆",
-		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, cursor: "▶", marker: "▌", draft: "✎", rule: "─", sectionRule: "═",
+		spin: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}, cursor: "▶", marker: "▌", draft: "✎", rule: "─", sectionRule: "━",
 		branch: "├─", last: "└─", pipe: "│", full: "▰", empty: "▱", enter: "↵", border: lipgloss.RoundedBorder(),
 		states: map[string]string{"waiting": "⚠", "working": "◐", "completed": "●", "idle": "○", "unknown": "?", "stopped": "◌"}})
 	// Nerd Font (Font Awesome) glyphs; needs a Nerd Font.
