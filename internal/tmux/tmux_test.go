@@ -179,3 +179,14 @@ func TestWindowPanes(t *testing.T) {
 		t.Fatal(argv(f.Recorded()[0]))
 	}
 }
+
+func TestServerID(t *testing.T) {
+	f := &cmdrun.Fake{Reply: func(cmdrun.Cmd) (cmdrun.Result, error) { return cmdrun.Result{Stdout: "42:100\n"}, nil }}
+	id, err := (Client{Run: f}).ServerID(context.Background())
+	if err != nil || id != "42:100" {
+		t.Fatalf("%q %v", id, err)
+	}
+	if got := argv(f.Recorded()[0]); got != "tmux display-message -p #{pid}:#{start_time}" {
+		t.Fatalf("got %q", got)
+	}
+}

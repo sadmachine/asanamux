@@ -21,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/prs"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/status"
 	"github.com/sadmachine/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamux/internal/workflow"
 )
@@ -101,6 +102,17 @@ type Model struct {
 	selBg string
 	// chrome is the tmux status line and pane titles last set.
 	chrome chrome
+	// server is the tmux server ID; prev is the status file found at
+	// startup (prevOK when it read cleanly).
+	server string
+	prev   status.File
+	prevOK bool
+	// since is when each ticket's sinceKey last changed.
+	since    map[string]time.Time
+	sinceKey map[string]string
+	// published is the last status written, at publishedAt.
+	published   status.File
+	publishedAt time.Time
 }
 
 var paneAlive = tmux.PaneInfo{Session: tmux.Park}
@@ -120,11 +132,12 @@ func New(d Deps) *Model {
 		d.Now = time.Now
 	}
 	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, closed: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
-		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, width: 36, height: 40, selBg: selDark}
+		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, since: map[string]time.Time{}, sinceKey: map[string]string{}, width: 36, height: 40, selBg: selDark}
 }
 
 // Init starts the refresh loop. The first snapshot identifies the visible panes.
 func (m *Model) Init() tea.Cmd {
+	m.loadStatus()
 	return tea.Batch(m.refresh(), tea.RequestBackgroundColor)
 }
 
@@ -329,6 +342,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshing = false
 		m.apply(msg)
 		m.selectPending()
+		m.publishStatus()
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/config"
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/status"
 	"github.com/sadmachine/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamux/internal/workflow"
 )
@@ -1176,5 +1177,126 @@ func TestDirtyMarkerOnTicketRow(t *testing.T) {
 	m.dirty = map[string]bool{"1": true}
 	if !strings.HasSuffix(head(), "* 1") {
 		t.Fatalf("dirty ticket not marked: %q", head())
+	}
+}
+
+var statusNow = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+
+// statusModel has one ticket that needs the user, at a fixed time.
+func statusModel(t *testing.T) (*Model, *time.Time) {
+	t.Helper()
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	now := statusNow
+	m.deps.Now = func() time.Time { return now }
+	m.width = 80
+	return m, &now
+}
+
+func refreshStatus(m *Model) {
+	m.Update(m.deps.snapshot(context.Background(), false, nil))
+}
+
+func readStatus(t *testing.T, m *Model) status.File {
+	t.Helper()
+	f, ok, err := status.Read(m.deps.Store.Dir)
+	if err != nil || !ok {
+		t.Fatalf("status: ok=%v err=%v", ok, err)
+	}
+	return f
+}
+
+func TestPublishStatusWritesFile(t *testing.T) {
+	m, _ := statusModel(t)
+	refreshStatus(m)
+	f := readStatus(t, m)
+	tk := f.Ticket("1")
+	if f.Counts["needs_you"] != 1 || tk == nil || tk.Group != "needs_you" || tk.Reason == "" || !tk.Since.Equal(statusNow) {
+		t.Fatalf("%+v", f)
+	}
+	if strings.Contains(tk.Reason, "\x1b") {
+		t.Fatalf("reason keeps ANSI: %q", tk.Reason)
+	}
+}
+
+func TestPublishStatusThrottles(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	path := filepath.Join(m.deps.Store.Dir, "status.json")
+	before, _ := os.Stat(path)
+	*now = now.Add(30 * time.Second)
+	refreshStatus(m)
+	after, _ := os.Stat(path)
+	if !after.ModTime().Equal(before.ModTime()) || !readStatus(t, m).UpdatedAt.Equal(statusNow) {
+		t.Fatal("unchanged status rewritten within a minute")
+	}
+	*now = now.Add(31 * time.Second)
+	refreshStatus(m)
+	if !readStatus(t, m).UpdatedAt.Equal(*now) {
+		t.Fatal("status not rewritten after a minute")
+	}
+}
+
+// A reload keeps a ticket's age while its reason stays the same.
+func TestSinceSurvivesRestart(t *testing.T) {
+	m, _ := statusModel(t)
+	refreshStatus(m)
+	prev := readStatus(t, m)
+	prev.Tickets[0].Since = statusNow.Add(-3 * time.Hour)
+	if err := status.Write(m.deps.Store.Dir, prev); err != nil {
+		t.Fatal(err)
+	}
+	m2 := New(m.deps)
+	m2.Init()
+	m2.width = 80
+	refreshStatus(m2)
+	if got := readStatus(t, m2).Ticket("1").Since; !got.Equal(statusNow.Add(-3 * time.Hour)) {
+		t.Fatalf("since %v", got)
+	}
+	if line := ansi.Strip(m2.renderTicket("1", " ", false)[1]); !strings.Contains(line, "· 3h") {
+		t.Fatalf("no age in %q", line)
+	}
+}
+
+func TestSinceResetsOnReasonChange(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	*now = now.Add(time.Hour)
+	if _, err := m.deps.Store.Update(func(s *state.State) error { s.Ticket("1").Draft = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	refreshStatus(m)
+	if got := m.since["1"]; !got.Equal(*now) {
+		t.Fatalf("since %v, want %v", got, *now)
+	}
+}
+
+// A corrupt status file is ignored at startup and replaced by the next write.
+func TestCorruptStatusIgnored(t *testing.T) {
+	m, _ := statusModel(t)
+	if err := os.WriteFile(filepath.Join(m.deps.Store.Dir, "status.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m2 := New(m.deps)
+	m2.Init()
+	if m2.prevOK {
+		t.Fatal("corrupt file read as a previous status")
+	}
+	refreshStatus(m2)
+	readStatus(t, m2)
+}
+
+// Only Needs-you rows show how long they have waited.
+func TestAgeOnlyOnNeedsYou(t *testing.T) {
+	m, now := statusModel(t)
+	refreshStatus(m)
+	*now = now.Add(3 * time.Hour)
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "· 3h") {
+		t.Fatalf("needs-you row without age: %q", line)
+	}
+	v := m.views["1"]
+	v.Group = workflow.Working
+	m.views["1"] = v
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); strings.Contains(line, "3h") {
+		t.Fatalf("working row with age: %q", line)
 	}
 }

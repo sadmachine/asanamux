@@ -137,7 +137,9 @@ Each ticket that is not done takes two lines: its title and the
 last four digits of its ID, marked `±` when its worktree or a nested
 repo has uncommitted changes, then a bar with one cell per step and why the
 ticket is where it is, such as `claude idle` or `comment draft ready`,
-with the key that answers it. Working chats show their age on the right.
+with the key that answers it. Needs-you tickets add how long they have
+waited for the same reason, such as `· 3h`; the time survives sidebar
+reloads. Working chats show their age on the right.
 A thin line separates tickets within each group.
 
 The selected ticket shows its tree while you move through its rows.
@@ -413,5 +415,6 @@ for `mr`, `ASANAMUX_TARGET`.
 
 `$XDG_STATE_HOME/asanamux/` (default `~/.local/state`): `state.json`
 with tickets, chats, steps, and reviewed commits, plus each ticket's
-prompts, context, handoff note, and draft under `tickets/<id>/`. Files
-are private to you.
+prompts, context, handoff note, and draft under `tickets/<id>/`. The
+sidebar also publishes each ticket's group, reason, and age to
+`status.json`. Files are private to you.

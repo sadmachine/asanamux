@@ -4,6 +4,10 @@
 
 ### New
 
+**See how long tickets have needed you.** Needs-you rows add the time
+since their reason last changed, such as `· 3h`. The sidebar also
+publishes every ticket's status to `status.json` next to `state.json`.
+
 **See uncommitted work in asanamux.** A `±` before a ticket's ID means its
 worktree or a nested repo has uncommitted changes. The ticket summary's
 Repos card says so too.

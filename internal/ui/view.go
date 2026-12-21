@@ -417,6 +417,9 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 	if a.text != "" {
 		text += " " + a.text
 	}
+	if at, ok := m.since[id]; ok && v.Group == workflow.NeedsYou {
+		text += muted.Render(" · " + age(m.deps.Now().Sub(at)))
+	}
 	if len(v.Labels) > 0 {
 		text += muted.Render(" · " + strings.Join(v.Labels, " + "))
 	}
