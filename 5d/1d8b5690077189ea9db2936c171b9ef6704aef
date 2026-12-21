@@ -1,0 +1,23 @@
+internal/ui/dialog_cleanup.go
+  s_92de6c406af698::t_9cd11572dcf72b 175-178,180,182-187
+  s_92de6c406af698::t_99e53ee4efadca 4,11
+internal/ui/dialog_cleanup_test.go
+  s_92de6c406af698::t_5be007a8c49fb4 41,78-103
+  s_92de6c406af698::t_0da7aeaf0375f6 34,39-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5d1d8b5690077189ea9db2936c171b9ef6704aef",
+  "prompts": {},
+  "sessions": {
+    "s_92de6c406af698": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "agent-f3df45ee-e049-4159-8a43-1147cf36a853",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
