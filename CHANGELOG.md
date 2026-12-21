@@ -4,6 +4,9 @@
 
 ### New
 
+**Toggle between two tickets.** Press `tab` in the sidebar to return to the
+ticket you had open before; press it again to go back.
+
 **Jump to the ticket that needs you from anywhere.** `asanamux next`
 switches to asanamux and shows the next Needs-you ticket. Set
 `@asanamux-next-key` to bind it in tmux, and add `@asanamux-needs` to your

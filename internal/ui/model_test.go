@@ -1397,3 +1397,34 @@ func TestSelectNextNothing(t *testing.T) {
 		t.Fatalf("status=%q", m.status)
 	}
 }
+
+// tab toggles between the active ticket and the one before it.
+func TestLastTicketToggles(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"}, state.Ticket{ID: "2", Title: "B"})
+	press(m, "}")
+	for _, want := range []string{"1", "2"} {
+		press(m, "tab")
+		if row, _ := m.selected(); row.TicketID != want || m.active != want {
+			t.Fatalf("want %s: row=%+v active=%q", want, row, m.active)
+		}
+	}
+}
+
+func TestLastTicketArchived(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"}, state.Ticket{ID: "2", Title: "B"})
+	press(m, "}")
+	m.st.Ticket("1").Archived = true
+	m.evaluate()
+	press(m, "tab")
+	if row, _ := m.selected(); row.TicketID != "2" || m.status != "No previous ticket" {
+		t.Fatalf("row=%+v status=%q", row, m.status)
+	}
+}
+
+func TestLastTicketNoneYet(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "A"})
+	press(m, "tab")
+	if m.status != "No previous ticket" {
+		t.Fatalf("status %q", m.status)
+	}
+}

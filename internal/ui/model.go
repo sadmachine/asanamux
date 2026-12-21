@@ -62,6 +62,7 @@ type Model struct {
 	expanded    map[string]bool
 	filter      string          // shows only tickets whose title or ID holds it
 	active      string          // ticket owning the visible panes
+	previous    string          // the ticket active before it, for last_ticket
 	shown       string          // pane in the work slot
 	reader      tmux.WindowPane // excludes saved draft editors
 	description tmux.WindowPane
@@ -576,11 +577,22 @@ func (m *Model) key(k string) tea.Cmd {
 		return tea.Quit
 	}
 	m.status = ""
-	switch m.action(k) {
+	return m.runAction(m.action(k))
+}
+
+// runAction runs the sidebar action named name.
+func (m *Model) runAction(name string) tea.Cmd {
+	switch name {
 	case "prev_ticket":
 		m.moveTicket(-1)
 	case "next_ticket":
 		m.moveTicket(1)
+	case "last_ticket":
+		if t := m.ticket(m.previous); t == nil || t.Archived {
+			m.status = "No previous ticket"
+		} else {
+			m.reveal(m.previous)
+		}
 	case "top":
 		m.cursor = 0
 		m.move(0)
@@ -627,7 +639,7 @@ func (m *Model) key(k string) tea.Cmd {
 	case "description":
 		m.expandDescription()
 	case "review", "reviewed", "next_commit", "prev_commit", "note":
-		return m.reviewKey(m.action(k))
+		return m.reviewKey(name)
 	case "next":
 		if r, ok := m.selected(); ok {
 			return m.nextStep(r)

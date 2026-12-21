@@ -134,6 +134,9 @@ func (m *Model) switchTicket(id string) {
 		}
 		return
 	}
+	if m.active != "" && m.active != id {
+		m.previous = m.active
+	}
 	m.active = id
 	m.restoreSplits(id)
 }

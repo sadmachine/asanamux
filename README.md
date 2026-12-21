@@ -197,6 +197,7 @@ keeps focus in the sidebar and never starts or resumes a chat.
 | --- | --- |
 | `↑`/`↓`, `j`/`k` | move one row |
 | `{` / `}` | jump to the previous or next visible ticket from any row |
+| `tab` | return to the ticket you had open before this one; press again to go back |
 | `←`/`→`, `h`/`l` | collapse or expand a ticket or a section. Expanding shows completed review commits. Collapse once to hide those commits, twice to fold the ticket |
 | `g` / `G` | first or last row |
 | `/` | filter tickets by title or ID as you type; `enter` keeps the filter, shown in the status line, and `esc` clears it |
@@ -257,11 +258,11 @@ During review, Hunk shows the subject. The description appears below the diff
 and follows `[` and `]`. It uses up to a quarter of the work pane and disappears
 for commits without a body. Press `+` in the sidebar to read the full message.
 
-Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
+Change keys in `[keys]`, by action name: `prev_ticket`, `next_ticket`, `last_ticket`, `top`, `bottom`, `filter`, `show`, `ticket`, `chat`, `sessions`, `next`, `mark`,
 `review`, `reviewed`, `next_commit`, `prev_commit`, `description`, `note`, `feedback`, `dismiss`,
 `cleanup`, `archive`, `reload`, `help`, `quit`. The status line and the `?` list show
 the keys you set. Each key serves one action; a key you gave another
-action before `prev_ticket`, `next_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
+action before `prev_ticket`, `next_ticket`, `last_ticket`, `ticket`, `top`, `bottom`, `filter`, `description`, or `feedback` existed stays yours, and
 that action loses its default key, and the arrows, `h`, `j`,
 `k`, `l`, and `ctrl+c` stay reserved for moving around.
 

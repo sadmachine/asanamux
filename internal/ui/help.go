@@ -19,6 +19,7 @@ type action struct {
 var actions = []action{
 	{name: "prev_ticket", group: "Move", help: "previous ticket"},
 	{name: "next_ticket", group: "Move", help: "next ticket"},
+	{name: "last_ticket", group: "Move", help: "last ticket"},
 	{name: "top", group: "Move", help: "first row"},
 	{name: "bottom", group: "Move", help: "last row"},
 	{name: "filter", group: "Move", help: "filter tickets"},
