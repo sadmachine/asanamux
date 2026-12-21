@@ -79,6 +79,19 @@ repo = true
 command = 'asanamux add --select --id "$ASANAMATE_GID" --title "$ASANAMATE_TITLE" --url "$ASANAMATE_URL" --branch "$ASANAMATE_BRANCH" --repo "$ASANAMATE_REPO" --context-file "$ASANAMATE_TICKET_MD" && asanamux'
 ```
 
+`asanamux status` prints each open ticket's group, how long it has held
+its reason, its short ID, title, and reason, from the `status.json` the
+sidebar publishes. Name ticket IDs to show only those. When the file is
+more than two minutes old, the table starts with a note that the sidebar
+is not running. With no file yet, it exits 1.
+
+`asanamux status --json` prints the file itself for scripts: `version`,
+`updated_at`, `server` (the tmux server), `counts` by group (`needs_you`,
+`working`, `waiting`, `waiting_feedback`, `done`), and `tickets`, each
+with `id`, `title`, `url`, `branch`, `group`, `stage`, `reason`, `since`,
+`dirty`, and `chats` (`id`, `provider`, `live`). Check `updated_at`
+yourself to judge whether it is current.
+
 The `asanamux` session has the sidebar on the left and the work pane on
 the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
@@ -417,4 +430,4 @@ for `mr`, `ASANAMUX_TARGET`.
 with tickets, chats, steps, and reviewed commits, plus each ticket's
 prompts, context, handoff note, and draft under `tickets/<id>/`. The
 sidebar also publishes each ticket's group, reason, and age to
-`status.json`. Files are private to you.
+`status.json` (see `asanamux status`). Files are private to you.

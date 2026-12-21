@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/sadmachine/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamux/internal/config"
@@ -22,6 +23,7 @@ const usage = `usage:
                [--branch <branch>] [--context-file <markdown>] [--select]
                                                    hand a ticket to asanamux, or update it
   asanamux select <id>                             select an open ticket in the sidebar
+  asanamux status [--json] [<id>...]               print each open ticket's group, age, and reason
   asanamux ui                                      run the sidebar (used by the asanamux session)
   asanamux summary [<id>]                          show a ticket summary (used by the work pane)
   asanamux check                                   load the config and state (used before a reload)
@@ -45,6 +47,12 @@ func run(args []string) int {
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 		return 0
+	case "status":
+		// Reads only what the sidebar published; no config needed.
+		var st state.Store
+		if st, err = state.DefaultStore(); err == nil {
+			err = runStatus(args[1:], st.Dir, time.Now(), os.Stdout)
+		}
 	case "", "add", "select", "summary", "ui", "check":
 		err = withDeps(func(cfg config.Config, st state.Store) error {
 			switch name {

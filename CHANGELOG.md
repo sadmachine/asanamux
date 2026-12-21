@@ -4,6 +4,9 @@
 
 ### New
 
+**Check tickets from any shell.** `asanamux status` lists each open
+ticket's group, age, and reason. Add `--json` for scripts.
+
 **See how long tickets have needed you.** Needs-you rows add the time
 since their reason last changed, such as `· 3h`. The sidebar also
 publishes every ticket's status to `status.json` next to `state.json`.
