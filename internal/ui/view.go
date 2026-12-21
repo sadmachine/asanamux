@@ -417,9 +417,6 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 	if a.text != "" {
 		text += " " + a.text
 	}
-	if at, ok := m.since[id]; ok && v.Group == workflow.NeedsYou {
-		text += muted.Render(" · " + Age(m.deps.Now().Sub(at)))
-	}
 	if len(v.Labels) > 0 {
 		text += muted.Render(" · " + strings.Join(v.Labels, " + "))
 	}
@@ -428,6 +425,10 @@ func (m *Model) renderTicket(id, mark string, sel bool) []string {
 		right = chip.Render(" " + m.sym.key(k) + " ")
 	} else if a.elapsed != "" {
 		right = muted.Render(a.elapsed)
+	}
+	// On the right, so a long reason cannot push it out of sight.
+	if at, ok := m.since[id]; ok && v.Group == workflow.NeedsYou {
+		right = strings.TrimSpace(muted.Render(Age(m.deps.Now().Sub(at))) + " " + right)
 	}
 	return []string{head, m.spread(mark+"  "+text, right)}
 }

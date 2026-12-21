@@ -1255,7 +1255,7 @@ func TestSinceSurvivesRestart(t *testing.T) {
 	if got := readStatus(t, m2).Ticket("1").Since; !got.Equal(statusNow.Add(-3 * time.Hour)) {
 		t.Fatalf("since %v", got)
 	}
-	if line := ansi.Strip(m2.renderTicket("1", " ", false)[1]); !strings.Contains(line, "· 3h") {
+	if line := ansi.Strip(m2.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
 		t.Fatalf("no age in %q", line)
 	}
 }
@@ -1293,7 +1293,7 @@ func TestAgeOnlyOnNeedsYou(t *testing.T) {
 	m, now := statusModel(t)
 	refreshStatus(m)
 	*now = now.Add(3 * time.Hour)
-	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "· 3h") {
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
 		t.Fatalf("needs-you row without age: %q", line)
 	}
 	v := m.views["1"]
@@ -1504,5 +1504,17 @@ func TestResumeSkipsUnresumable(t *testing.T) {
 	m := restartModel(t, "1:1", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", Provider: "claude"})
 	if m.dialog != nil || storedPane(t, m) != "" {
 		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+// The age stays in sight on a default-width sidebar, where long reasons
+// are cut.
+func TestNeedsYouAgeFitsNarrowSidebar(t *testing.T) {
+	m, now := statusModel(t)
+	m.width = 36
+	refreshStatus(m)
+	*now = now.Add(3 * time.Hour)
+	if line := ansi.Strip(m.renderTicket("1", " ", false)[1]); !strings.Contains(line, "3h") {
+		t.Fatalf("age cut from %q", line)
 	}
 }
