@@ -1152,6 +1152,38 @@ func TestLinkedChatFocusesLivePane(t *testing.T) {
 	}
 }
 
+func TestInboxTicketReader(t *testing.T) {
+	installTestReader(t)
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42"})
+	m.deps.Cfg.Inbox.Filter = "is:open"
+	m.inboxOpen = true
+	m.Update(inboxMsg{items: []candidate{{ID: "44", Title: "One"}, {ID: "45", Title: "Two"}}})
+	press(m, "g")
+	press(m, "down")
+	press(m, "T")
+	first := m.reader
+	if first.ReaderTicket != "44" || !ft.visible[first.ID] {
+		t.Fatalf("reader %+v, status %q", first, m.status)
+	}
+	press(m, "down")
+	press(m, "T")
+	second := m.reader
+	if second.ReaderTicket != "45" || ft.panes[first.ID] {
+		t.Fatalf("reader not replaced: %+v", second)
+	}
+	press(m, "T")
+	if m.reader.ID != "" || ft.panes[second.ID] {
+		t.Fatal("reader not closed")
+	}
+	press(m, "T")
+	last := m.reader.ID
+	press(m, "G")
+	if m.active != "42" || last == "" || ft.panes[last] {
+		t.Fatalf("Inbox reader outlived the Inbox: active %q, %v", m.active, ft.calls)
+	}
+}
+
 func TestInboxRowDetails(t *testing.T) {
 	m, _ := newTestModel(t, &fakeTmux{})
 	m.deps.Now = func() time.Time { return time.Date(2026, 12, 21, 23, 0, 0, 0, time.Local) }

@@ -4,6 +4,9 @@
 
 ### New
 
+**Read Inbox tickets before adding them.** Press `T` on an Inbox row to open
+its ticket.
+
 **See more of each Inbox ticket.** Inbox rows show the project, section, and
 due date below the title.
 

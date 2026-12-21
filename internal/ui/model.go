@@ -623,12 +623,22 @@ func (m *Model) runAction(name string) tea.Cmd {
 		if m.fail(m.syncReader()) {
 			return nil
 		}
-		if m.reader.ID != "" {
-			if !m.fail(m.deps.Tmux.Kill(bgctx(), m.reader.ID)) {
-				m.reader = tmux.WindowPane{}
+		r, _ := m.selected()
+		id := r.TicketID
+		if item := m.candidate(); item != nil {
+			id = item.ID
+		}
+		open := m.reader
+		if open.ID != "" {
+			if m.fail(m.deps.Tmux.Kill(bgctx(), open.ID)) {
+				return nil
 			}
-		} else if r, ok := m.selected(); ok {
-			if err := m.openTicket(r.TicketID, false); err != nil {
+			m.reader = tmux.WindowPane{}
+		}
+		// Inbox rows share one work pane, so the open reader may show
+		// another ticket; T then replaces it.
+		if id != "" && id != open.ReaderTicket {
+			if err := m.openTicket(id, false); err != nil {
 				m.openDialog(ticketError(err.Error()))
 			}
 		}

@@ -149,7 +149,9 @@ expansion and every minute using `asanamate list --filter`. Open and archived
 asanamux tickets are excluded. An empty filter disables the Inbox.
 
 Each candidate shows its title and the last four digits of its ID, then its
-project, section, and due date when known.
+project, section, and due date when known. Press `T` to toggle its reader
+without adding it; `T` on another candidate switches the reader to that one.
+The reader closes when you leave the Inbox.
 
 Press `Enter` on a candidate, confirm the checkout path, and tab to the branch
 field. A fix chat needs a branch. Press `Enter` to add and select the ticket
