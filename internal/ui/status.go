@@ -15,13 +15,18 @@ import (
 const statusEvery = time.Minute
 
 // loadStatus reads the status the last sidebar published and the tmux
-// server's ID. Only the sidebar calls it: summaries share New.
+// server's ID, and forgets stored panes when the server has restarted.
+// Only the sidebar calls it: summaries share New.
 func (m *Model) loadStatus() {
 	ctx := bgctx()
 	if f, ok, err := status.Read(m.deps.Store.Dir); err == nil {
 		m.prev, m.prevOK = f, ok
 	}
 	m.server, _ = m.deps.Tmux.ServerID(ctx)
+	if m.prevOK && m.prev.Server != "" && m.server != "" && m.prev.Server != m.server {
+		_, err := m.deps.Store.Update(func(s *state.State) error { s.ForgetPanes(); return nil })
+		m.restarted = !m.fail(err)
+	}
 }
 
 // publishStatus writes status.json when it changed or a minute passed.

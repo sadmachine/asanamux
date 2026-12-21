@@ -189,6 +189,12 @@ splits open side by side with the commit description below the work pane.
 Manually closed splits stay closed. Pane links survive sidebar reloads
 for the life of the tmux server.
 
+When the tmux server restarts, asanamux forgets the old pane links, since
+the new server reuses their IDs. It then lists the chats that were running
+before the restart and can resume, and asks whether to resume them:
+`enter` resumes them all, `esc` skips. Running command steps fail as
+"pane closed before it finished", as when their pane closes.
+
 If no saved work pane is available, the sidebar shows the chat needing
 attention, then the newest live chat, or the ticket summary. Browsing
 keeps focus in the sidebar and never starts or resumes a chat.

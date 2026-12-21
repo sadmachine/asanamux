@@ -4,6 +4,9 @@
 
 ### New
 
+**Pick up after a tmux restart.** When tmux restarts, the sidebar offers to
+resume the chats that were running before.
+
 **Run any sidebar action by name.** Press `:` to open the command palette,
 type part of an action, and press `enter` to run it.
 

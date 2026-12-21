@@ -143,3 +143,21 @@ func TestAcknowledgeReply(t *testing.T) {
 		}
 	}
 }
+
+// ForgetPanes clears the panes of open tickets only; their IDs belonged to
+// a tmux server that is gone.
+func TestForgetPanes(t *testing.T) {
+	withPanes := func(id string, archived bool) Ticket {
+		return Ticket{ID: id, Archived: archived, Chats: []Chat{{ID: "c" + id, Pane: "%1"}},
+			Steps: map[string]StepState{"build": {Status: StatusRunning, Pane: "%2"}}}
+	}
+	s := State{Tickets: []Ticket{withPanes("1", false), withPanes("2", true)}}
+	s.ForgetPanes()
+	open, archived := s.Ticket("1"), s.Ticket("2")
+	if open.Chats[0].Pane != "" || open.Steps["build"].Pane != "" || open.Steps["build"].Status != StatusRunning {
+		t.Fatalf("open ticket: %+v", open)
+	}
+	if archived.Chats[0].Pane != "%1" || archived.Steps["build"].Pane != "%2" {
+		t.Fatalf("archived ticket: %+v", archived)
+	}
+}

@@ -37,6 +37,7 @@ type fakeTmux struct {
 	hunks    map[string]string // Hunk window pane -> repo
 	summary  map[string]bool   // panes marked as summaries
 	checkErr string            // stderr of a failing `asanamux check`
+	server   string            // the tmux server ID display-message reports
 	next     int
 	calls    []string
 }
@@ -73,6 +74,8 @@ func (f *fakeTmux) reply(c cmdrun.Cmd) (cmdrun.Result, error) {
 		return cmdrun.Result{ExitCode: 1, Stderr: f.checkErr}, nil
 	case c.Argv[0] != "tmux":
 		return cmdrun.Result{}, nil
+	case c.Argv[1] == "display-message" && c.Argv[len(c.Argv)-1] == "#{pid}:#{start_time}":
+		return cmdrun.Result{Stdout: f.server + "\n"}, nil
 	case c.Argv[1] == "list-panes" && c.Argv[2] == "-t":
 		var b strings.Builder
 		for _, id := range slices.Sorted(maps.Keys(f.panes)) {
@@ -1426,5 +1429,80 @@ func TestLastTicketNoneYet(t *testing.T) {
 	press(m, "tab")
 	if m.status != "No previous ticket" {
 		t.Fatalf("status %q", m.status)
+	}
+}
+
+// restartModel starts a sidebar on tmux server "2:2" whose ticket has a
+// chat that was live under the previous server, prevServer ("" for no
+// previous status file).
+func restartModel(t *testing.T, prevServer string, c state.Chat) *Model {
+	t.Helper()
+	ft := &fakeTmux{panes: map[string]bool{"%1": true, "%2": true}, server: "2:2"}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Profile: "default", Repo: t.TempDir(), Chats: []state.Chat{c}})
+	m.deps.Cfg.Agent.Providers = map[string]config.Provider{"claude": {Command: []string{"claude"}, Resume: []string{"claude", "--resume", "{session_id}"}}}
+	if prevServer != "" {
+		prev := status.File{Server: prevServer, Tickets: []status.Ticket{{ID: "42", Chats: []status.Chat{{ID: c.ID, Provider: c.Provider, Live: true}}}}}
+		if err := status.Write(m.deps.Store.Dir, prev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.Init()
+	refreshStatus(m)
+	return m
+}
+
+func storedPane(t *testing.T, m *Model) string {
+	t.Helper()
+	s, err := m.deps.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Ticket("42").Chats[0].Pane
+}
+
+func TestResumeOfferAfterRestart(t *testing.T) {
+	m := restartModel(t, "1:1", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude", Dir: t.TempDir()})
+	d, ok := m.dialog.(*resumeDialog)
+	if !ok || len(d.chats) != 1 || storedPane(t, m) != "" {
+		t.Fatalf("dialog %T %+v, pane %q", m.dialog, d, storedPane(t, m))
+	}
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if m.dialog != nil || cmd == nil {
+		t.Fatalf("dialog %T, cmd %v", m.dialog, cmd)
+	}
+	msgs := []tea.Msg{cmd()}
+	if batch, ok := msgs[0].(tea.BatchMsg); ok {
+		msgs = nil
+		for _, c := range batch {
+			msgs = append(msgs, c())
+		}
+	}
+	if started, ok := msgs[0].(chatStartedMsg); !ok || started.err != nil || started.chat.ID != "c1" {
+		t.Fatalf("msg %+v", msgs[0])
+	}
+	if got := readStatus(t, m).Server; got != "2:2" {
+		t.Fatalf("server %q", got)
+	}
+}
+
+func TestNoResumeOfferSameServer(t *testing.T) {
+	m := restartModel(t, "2:2", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "%9" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+func TestNoResumeOfferWithoutPrevious(t *testing.T) {
+	m := restartModel(t, "", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", SessionID: "s1", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "%9" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
+	}
+}
+
+// A chat that cannot resume is not offered, but its stale pane is cleared.
+func TestResumeSkipsUnresumable(t *testing.T) {
+	m := restartModel(t, "1:1", state.Chat{ID: "c1", Kind: "fix", Pane: "%9", Provider: "claude"})
+	if m.dialog != nil || storedPane(t, m) != "" {
+		t.Fatalf("dialog %T, pane %q", m.dialog, storedPane(t, m))
 	}
 }

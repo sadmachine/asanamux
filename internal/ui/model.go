@@ -108,6 +108,9 @@ type Model struct {
 	server string
 	prev   status.File
 	prevOK bool
+	// restarted is set when tmux restarted since the previous status, until
+	// the first snapshot offers to resume the chats that were running.
+	restarted bool
 	// since is when each ticket's sinceKey last changed.
 	since    map[string]time.Time
 	sinceKey map[string]string
@@ -342,6 +345,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
+		m.offerResume()
 		m.selectPending()
 		next := m.selectNext()
 		m.publishStatus()
