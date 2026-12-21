@@ -1300,3 +1300,100 @@ func TestAgeOnlyOnNeedsYou(t *testing.T) {
 		t.Fatalf("working row with age: %q", line)
 	}
 }
+
+// The sidebar publishes the Needs-you count as a global tmux option, set
+// only when it changes.
+func TestGlobalNeedsOption(t *testing.T) {
+	ft := &fakeTmux{}
+	m, _ := newTestModel(t, ft, state.Ticket{ID: "1", Title: "One", Profile: "default"})
+	sets := func() int {
+		n := 0
+		for _, c := range ft.called("tmux ") {
+			if strings.Contains(c, "set-option -g @asanamux-needs ") {
+				n++
+			}
+		}
+		return n
+	}
+	refreshStatus(m)
+	if !slices.ContainsFunc(ft.called("tmux "), func(c string) bool { return strings.Contains(c, "set-option -g @asanamux-needs 1") }) {
+		t.Fatalf("needs count not set: %v", ft.called("tmux "))
+	}
+	before := sets()
+	refreshStatus(m)
+	if sets() != before {
+		t.Fatal("unchanged count set again")
+	}
+}
+
+// needsModel has three tickets that need the user, the first active.
+func needsModel(t *testing.T) *Model {
+	t.Helper()
+	m, _ := newTestModel(t, &fakeTmux{}, state.Ticket{ID: "1", Title: "One", Profile: "default"},
+		state.Ticket{ID: "2", Title: "Two", Profile: "default"}, state.Ticket{ID: "3", Title: "Three", Profile: "default"})
+	m.evaluate()
+	return m
+}
+
+func askNext(t *testing.T, m *Model) {
+	t.Helper()
+	if _, err := m.deps.Store.Update(func(s *state.State) error { s.PendingNext = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	refreshStatus(m)
+}
+
+func pendingNext(t *testing.T, m *Model) bool {
+	t.Helper()
+	s, err := m.deps.Store.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.PendingNext
+}
+
+func TestSelectNextCycles(t *testing.T) {
+	m := needsModel(t)
+	if m.active != "1" {
+		t.Fatalf("active %q", m.active)
+	}
+	for _, want := range []string{"2", "3", "1"} {
+		askNext(t, m)
+		if row, _ := m.selected(); row.TicketID != want || m.active != want || pendingNext(t, m) {
+			t.Fatalf("want %s: row=%+v active=%q", want, row, m.active)
+		}
+	}
+}
+
+func TestSelectNextRevealsHidden(t *testing.T) {
+	m := needsModel(t)
+	m.filter = "zzz"
+	m.closed["Needs you"] = true
+	m.rebuild()
+	askNext(t, m)
+	if row, _ := m.selected(); row.TicketID != "2" || m.filter != "" || m.closed["Needs you"] {
+		t.Fatalf("row=%+v filter=%q closed=%v", row, m.filter, m.closed)
+	}
+}
+
+func TestSelectNextWaitsForDialog(t *testing.T) {
+	m := needsModel(t)
+	m.openHelp()
+	askNext(t, m)
+	if !pendingNext(t, m) || m.active != "1" {
+		t.Fatal("next applied while a dialog was open")
+	}
+	press(m, "esc")
+	refreshStatus(m)
+	if pendingNext(t, m) || m.active != "2" {
+		t.Fatalf("next not applied after the dialog closed: active=%q", m.active)
+	}
+}
+
+func TestSelectNextNothing(t *testing.T) {
+	m, _ := newTestModel(t, &fakeTmux{})
+	askNext(t, m)
+	if m.status != "Nothing needs you" || pendingNext(t, m) {
+		t.Fatalf("status=%q", m.status)
+	}
+}

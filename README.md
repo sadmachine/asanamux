@@ -50,6 +50,25 @@ Choose another key before loading the plugin if `a` is already bound.
 TPM manages the binding. Install and update the CLI separately.
 Without TPM, add `run-shell '/absolute/path/to/asanamux.tmux'` instead.
 
+To jump to the next ticket that needs you from any session, also set
+`@asanamux-next-key` before the plugin loads. It has no default:
+
+```tmux
+set -g @asanamux-next-key 'N'
+```
+
+Prefix then `N` runs `asanamux next`. Each press shows the next Needs-you
+ticket after the current one, wrapping around, and switches to the
+asanamux session. When nothing needs you, tmux says so and stays put.
+
+The sidebar keeps the Needs-you count in the global `@asanamux-needs`
+option. Show it in your own status line; tmux treats 0 as false, so it
+hides when nothing needs you:
+
+```tmux
+set -g status-right '#{?@asanamux-needs,⚑ #{@asanamux-needs} ,}%H:%M'
+```
+
 ## Use
 
 ```sh

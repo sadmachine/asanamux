@@ -1,12 +1,18 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sadmachine/asanamux/internal/cmdrun"
+	"github.com/sadmachine/asanamux/internal/config"
+	"github.com/sadmachine/asanamux/internal/state"
 	"github.com/sadmachine/asanamux/internal/status"
+	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
 var statusNow = time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
@@ -76,5 +82,45 @@ func TestStatusStaleWarning(t *testing.T) {
 func TestStatusMissing(t *testing.T) {
 	if _, err := statusOut(t, t.TempDir()); err == nil || err.Error() != "no status yet; open asanamux" {
 		t.Fatalf("err %v", err)
+	}
+}
+
+func nextStore(t *testing.T, needs int) state.Store {
+	t.Helper()
+	st := state.Store{Dir: t.TempDir()}
+	if err := status.Write(st.Dir, status.File{UpdatedAt: statusNow, Counts: map[string]int{"needs_you": needs}}); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func TestNextNothingNeedsYou(t *testing.T) {
+	t.Setenv("TMUX", "")
+	st := nextStore(t, 0)
+	f := &cmdrun.Fake{}
+	var out strings.Builder
+	if err := runNext(context.Background(), st, config.Default(), tmux.Client{Run: f}, "/bin/asanamux", &out); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := st.Load()
+	if out.String() != "nothing needs you\n" || s.PendingNext || len(f.Recorded()) != 0 {
+		t.Fatalf("out=%q pending=%v calls=%d", out.String(), s.PendingNext, len(f.Recorded()))
+	}
+}
+
+func TestNextSetsPending(t *testing.T) {
+	t.Setenv("TMUX", "/tmp/tmux,1,0")
+	st := nextStore(t, 1)
+	f := &cmdrun.Fake{}
+	if err := runNext(context.Background(), st, config.Default(), tmux.Client{Run: f}, "/bin/asanamux", &strings.Builder{}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := st.Load()
+	var calls []string
+	for _, c := range f.Recorded() {
+		calls = append(calls, strings.Join(c.Argv, " "))
+	}
+	if !s.PendingNext || !slices.Contains(calls, "tmux switch-client -t =asanamux") {
+		t.Fatalf("pending=%v calls=%v", s.PendingNext, calls)
 	}
 }

@@ -11,3 +11,7 @@ tmux list-keys -T prefix a | grep -F 'exec asanamux'
 tmux set-option -g @asanamux-key M-x
 ./asanamux.tmux
 tmux list-keys -T prefix M-x | grep -F 'exec asanamux'
+if tmux list-keys -T prefix | grep -qF 'asanamux next'; then exit 1; fi
+tmux set-option -g @asanamux-next-key N
+./asanamux.tmux
+tmux list-keys -T prefix N | grep -F 'exec asanamux next'

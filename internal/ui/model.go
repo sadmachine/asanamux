@@ -342,6 +342,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.refreshing = false
 		m.apply(msg)
 		m.selectPending()
+		next := m.selectNext()
 		m.publishStatus()
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
@@ -350,7 +351,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.slow {
 			inbox = m.refreshInbox()
 		}
-		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox)
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, next)
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -448,6 +449,12 @@ func (m *Model) selectPending() {
 	if t := st.Ticket(id); t == nil || t.Archived {
 		return
 	}
+	m.reveal(id)
+}
+
+// reveal selects ticket id, clearing a filter that hides it and opening its
+// section.
+func (m *Model) reveal(id string) {
 	if m.filter != "" && !slices.ContainsFunc(m.matching(), func(t state.Ticket) bool { return t.ID == id }) {
 		m.filter = ""
 	}
@@ -457,6 +464,35 @@ func (m *Model) selectPending() {
 		delete(m.closed, groupNames[g])
 	}
 	m.rebuildAt(Row{Kind: TicketRow, TicketID: id})
+}
+
+// selectNext answers `asanamux next` once no dialog is open: it shows the
+// Needs-you ticket after the active one, wrapping around.
+func (m *Model) selectNext() tea.Cmd {
+	if !m.st.PendingNext || m.dialog != nil {
+		return nil
+	}
+	_, err := m.deps.Store.Update(func(s *state.State) error { s.PendingNext = false; return nil })
+	if m.fail(err) {
+		return nil
+	}
+	m.st.PendingNext = false
+	var needs []string
+	for _, t := range m.st.Tickets {
+		if !t.Archived && m.views[t.ID].Group == workflow.NeedsYou {
+			needs = append(needs, t.ID)
+		}
+	}
+	if len(needs) == 0 {
+		m.status = "Nothing needs you"
+		return nil
+	}
+	id := needs[(slices.Index(needs, m.active)+1)%len(needs)]
+	m.reveal(id)
+	if id != m.active {
+		m.switchTicket(id)
+	}
+	return m.show(Row{Kind: TicketRow, TicketID: id})
 }
 
 // animate keeps the working glyphs moving while anything works.

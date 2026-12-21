@@ -18,6 +18,7 @@ import (
 type State struct {
 	Version          int               `json:"version"`
 	PendingSelection string            `json:"pending_selection,omitempty"` // consumed once by the sidebar
+	PendingNext      bool              `json:"pending_next,omitempty"`      // asks the sidebar for the next Needs-you ticket
 	LastProvider     string            `json:"last_provider,omitempty"`
 	LastModels       map[string]string `json:"last_models,omitempty"`
 	LastEffort       string            `json:"last_effort,omitempty"`

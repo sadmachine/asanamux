@@ -23,6 +23,7 @@ const usage = `usage:
                [--branch <branch>] [--context-file <markdown>] [--select]
                                                    hand a ticket to asanamux, or update it
   asanamux select <id>                             select an open ticket in the sidebar
+  asanamux next                                    show the next ticket that needs you
   asanamux status [--json] [<id>...]               print each open ticket's group, age, and reason
   asanamux ui                                      run the sidebar (used by the asanamux session)
   asanamux summary [<id>]                          show a ticket summary (used by the work pane)
@@ -53,7 +54,7 @@ func run(args []string) int {
 		if st, err = state.DefaultStore(); err == nil {
 			err = runStatus(args[1:], st.Dir, time.Now(), os.Stdout)
 		}
-	case "", "add", "select", "summary", "ui", "check":
+	case "", "add", "select", "next", "summary", "ui", "check":
 		err = withDeps(func(cfg config.Config, st state.Store) error {
 			switch name {
 			case "add":
@@ -73,6 +74,9 @@ func run(args []string) int {
 				return err
 			}
 			c := tmux.Client{Run: cmdrun.Exec{}}
+			if name == "next" {
+				return runNext(ctx, st, cfg, c, self, os.Stdout)
+			}
 			if err := ensureSession(ctx, cfg, c, self); err != nil {
 				return err
 			}

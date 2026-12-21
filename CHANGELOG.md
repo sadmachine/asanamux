@@ -4,6 +4,11 @@
 
 ### New
 
+**Jump to the ticket that needs you from anywhere.** `asanamux next`
+switches to asanamux and shows the next Needs-you ticket. Set
+`@asanamux-next-key` to bind it in tmux, and add `@asanamux-needs` to your
+own status line to see the count.
+
 **Check tickets from any shell.** `asanamux status` lists each open
 ticket's group, age, and reason. Add `--json` for scripts.
 

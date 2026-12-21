@@ -190,3 +190,13 @@ func TestServerID(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestMessage(t *testing.T) {
+	f := &cmdrun.Fake{}
+	if err := (Client{Run: f}).Message(context.Background(), "nothing needs you"); err != nil {
+		t.Fatal(err)
+	}
+	if got := argv(f.Recorded()[0]); got != "tmux display-message nothing needs you" {
+		t.Fatalf("got %q", got)
+	}
+}
