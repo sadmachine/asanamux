@@ -163,7 +163,7 @@ func (m *Model) crumb() string {
 		return ""
 	}
 	sep := tc("fg=colour8", " › ")
-	parts := []string{tmuxText(strings.TrimPrefix(shortID(t.ID), "·"))}
+	parts := []string{tmuxText(strings.TrimPrefix(ShortID(t.ID), "·"))}
 	switch r.Kind {
 	case TicketRow:
 		parts = append(parts, tmuxText(truncate(t.Title, 40)))
@@ -261,7 +261,7 @@ func (m *Model) hints() [][2]string {
 func (m *Model) paneTitle(pane string) string {
 	sep := tt("fg=colour8", " › ")
 	head := func(t *state.Ticket) string {
-		return " " + titleText(strings.TrimPrefix(shortID(t.ID), "·")+" "+t.Title)
+		return " " + titleText(strings.TrimPrefix(ShortID(t.ID), "·")+" "+t.Title)
 	}
 	right := func(s string) string { return "#[align=right]" + tt("dim", s) + " " }
 	for i := range m.st.Tickets {

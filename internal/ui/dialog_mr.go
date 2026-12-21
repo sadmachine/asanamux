@@ -65,7 +65,7 @@ func (d *mrDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 }
 
 func (d *mrDialog) title() string {
-	return "Open merge requests · " + strings.TrimPrefix(shortID(d.ticketID), "·")
+	return "Open merge requests · " + strings.TrimPrefix(ShortID(d.ticketID), "·")
 }
 
 func (d *mrDialog) render(width, height int, sym symbolSet) string {

@@ -749,7 +749,7 @@ func (m *Model) openTicket(id string, comment bool) error {
 	if err != nil {
 		return err
 	}
-	title := " " + titleText(strings.TrimPrefix(shortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
+	title := " " + titleText(strings.TrimPrefix(ShortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
 	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title}}
 	if park {
 		opts = append(opts, owner(pane, "split/"+id), tmux.Option{Flags: "-p", Target: pane, Name: "remain-on-exit", Value: "off"})
