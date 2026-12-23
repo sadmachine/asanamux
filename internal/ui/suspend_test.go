@@ -282,3 +282,24 @@ func TestSweepOffStartsNothing(t *testing.T) {
 		t.Fatal("swept with both limits off")
 	}
 }
+
+// A reader on screen is parked when its archived ticket leaves the sidebar,
+// so it closes after that.
+func TestArchiveClosesPanesOnScreen(t *testing.T) {
+	w := newSuspendWorld(t)
+	w.m.deps.Self = filepath.Join(w.Dir, "hunk") // any program that stays up
+	w.m.Update(w.m.archive("1")())
+	if w.m.active != "2" || w.Panes(t)[w.reader].Session == tmux.Main {
+		t.Fatalf("still on ticket %s, status %q", w.m.active, w.m.status)
+	}
+	w.m.Update(w.m.closePanes()())
+	panes := w.Panes(t)
+	for _, p := range []string{w.chat, w.reader} {
+		if _, ok := panes[p]; ok {
+			t.Errorf("%s still open", p)
+		}
+	}
+	if panes[w.second].Session != tmux.Main || panes[w.side].Dead {
+		t.Fatalf("other ticket's pane is gone: %+v", panes)
+	}
+}

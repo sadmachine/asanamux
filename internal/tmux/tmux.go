@@ -306,6 +306,12 @@ func (c Client) Kill(ctx context.Context, pane string) error {
 	return err
 }
 
+// KillParked closes a pane if it is still in the park session, and reports
+// whether it did.
+func (c Client) KillParked(ctx context.Context, pane string) (bool, error) {
+	return c.onlyIf(ctx, pane, "#{==:#{session_name},"+Park+"}", []string{"kill-pane", "-t", pane})
+}
+
 // Zoom zooms pane's window onto pane, or unzooms it, when it is not already so.
 func (c Client) Zoom(ctx context.Context, pane string, on bool) error {
 	out, err := c.tmux(ctx, nil, "display-message", "-p", "-t", pane, "#{window_zoomed_flag}")

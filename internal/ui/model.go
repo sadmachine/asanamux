@@ -362,11 +362,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}
-		var inbox, sweep tea.Cmd
+		var inbox, sweep, closing tea.Cmd
 		if msg.slow {
-			inbox, sweep = m.refreshInbox(), m.sweep()
+			inbox, sweep, closing = m.refreshInbox(), m.sweep(), m.closePanes()
 		}
-		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, sweep, next)
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, sweep, closing, next)
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -394,6 +394,13 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.count > 0 {
 			return m, m.refresh()
 		}
+	case panesClosedMsg:
+		if msg.err != nil {
+			m.status = "closing unused panes: " + msg.err.Error()
+		}
+		if msg.count > 0 {
+			return m, m.refresh()
+		}
 	case notePastedMsg:
 		if !m.fail(msg.err) {
 			m.status = "note pasted into the fix chat; send it there"
@@ -415,7 +422,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.fail(msg.err) {
 			m.status = fmt.Sprintf("removed %d worktrees; branches kept", msg.removed)
 		}
-		return m, m.refresh()
+		return m, tea.Batch(m.refresh(), m.closePanes())
 	case archivedMsg:
 		return m, m.archived(msg)
 	case sessionsMsg:
