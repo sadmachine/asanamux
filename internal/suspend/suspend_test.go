@@ -330,9 +330,7 @@ func TestFailedRestoreCanRetry(t *testing.T) {
 			t.Fatalf("no retry: %+v", info)
 		}
 	}
-	if got := e.Log("agent"); strings.Count(got, "--resume s1") != 2 {
-		t.Fatalf("agent runs:\n%s", got)
-	}
+	tmuxtest.Wait(t, "second resume", func() bool { return strings.Count(e.Log("agent"), "--resume s1") == 2 })
 }
 
 func TestRestoreRefusesMissingDirectory(t *testing.T) {
