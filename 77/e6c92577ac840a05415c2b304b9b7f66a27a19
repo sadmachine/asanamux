@@ -1,0 +1,35 @@
+CHANGELOG.md
+  s_ea04ef3fc64558::t_ed884585d3987e 113-116
+README.md
+  s_ea04ef3fc64558::t_aef3c4d9d89a09 283,473-477
+internal/cleanup/cleanup.go
+  s_ea04ef3fc64558::t_6d901f13bdfae7 190-192,221-222
+internal/cleanup/panes.go
+  s_ea04ef3fc64558::t_cde32d748df3d2 1-93
+internal/cleanup/panes_test.go
+  s_ea04ef3fc64558::t_bc3a1b362f338a 1-92
+internal/tmux/tmux.go
+  s_ea04ef3fc64558::t_6c529baf9e68e9 309-314
+internal/ui/dialog_cleanup.go
+  s_ea04ef3fc64558::t_9cc65fdcf5e38f 27-32,43-51,109-110,268
+internal/ui/model.go
+  s_ea04ef3fc64558::t_f5dbb506523e4b 365,367,369,397-403,425
+internal/ui/suspend_test.go
+  s_ea04ef3fc64558::t_10eca30d4a7cb8 285-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "77e6c92577ac840a05415c2b304b9b7f66a27a19",
+  "prompts": {},
+  "sessions": {
+    "s_ea04ef3fc64558": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ae78cb4-3147-4175-9c43-00ac9b535d59",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
