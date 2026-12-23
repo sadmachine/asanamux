@@ -1,0 +1,75 @@
+internal/review/review.go
+  s_ea04ef3fc64558::t_f4ce982e400ef2 56,68-70,84,110-133
+  s_ea04ef3fc64558::t_729e46d318b1d3 71
+  s_ea04ef3fc64558::t_85c5ce3586b6fa 134-135
+internal/tmuxtest/tmuxtest.go
+  s_ea04ef3fc64558::t_22ed995520c90e 1-248
+internal/steps/steps.go
+  s_ea04ef3fc64558::t_f4ce982e400ef2 225-227,236
+internal/tmux/tmux.go
+  s_ea04ef3fc64558::t_e0f9024ff1cd43 26
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 234,240-243,246-249,257-261,291
+  s_ea04ef3fc64558::t_2f2211d96a06de 280,283-284
+  s_ea04ef3fc64558::t_b5aa909e6660d7 15,28,60-67,154,156,162-163,175,222-223,225-226,232-233,262-264,267,279,285,290,361
+internal/steps/steps_test.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 126-127
+internal/suspend/suspend_test.go
+  s_ea04ef3fc64558::t_bee42ef10efd89 371-397,399,403-423
+  s_ea04ef3fc64558::t_78e734088f27fb 318
+  s_ea04ef3fc64558::t_7d0121cc5e6143 398,400-402
+  s_ea04ef3fc64558::t_bd29ba11fe3237 114-116
+  s_ea04ef3fc64558::t_22ed995520c90e 1-113,117-317,319-370
+internal/chat/send.go
+  s_ea04ef3fc64558::t_2f2211d96a06de 1-103
+internal/ui/steps_test.go
+  s_ea04ef3fc64558::t_61e5caca4f24c6 94,103
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 191
+internal/review/review_test.go
+  s_ea04ef3fc64558::t_74740d055be4cf 104-127
+internal/ui/model_test.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 444,878
+  s_ea04ef3fc64558::t_61e5caca4f24c6 156-160
+internal/tmux/suspend.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 10-11,57,84,100,205-226
+  s_ea04ef3fc64558::t_e0f9024ff1cd43 124-197
+  s_ea04ef3fc64558::t_78e734088f27fb 59,64,86,94,102,106,120,199,227-233
+  s_ea04ef3fc64558::t_3594d4797fc8c8 6,66-74
+  s_ea04ef3fc64558::t_e908a732919318 1-5,7-9,12-56,58,60-63,65,75-83,85,87-93,95-99,101,103-105,107-119,121-123,198,200-204
+internal/suspend/suspend.go
+  s_ea04ef3fc64558::t_78e734088f27fb 354,358
+  s_ea04ef3fc64558::t_f4ce982e400ef2 1-160,164-213,225-327,329-353,355-357,359-418
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 161-163,214-224,328
+internal/config/config_test.go
+  s_ea04ef3fc64558::t_e0f9024ff1cd43 252-258,261,264,266-276
+  s_ea04ef3fc64558::t_fd055d824dabfb 259-260,262-263,265
+internal/chat/chat.go
+  s_ea04ef3fc64558::t_2f2211d96a06de 33-35,215-222,268,270-279
+cmd/asanamux/main.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 6,16,32,60,80-85
+examples/config.toml
+  s_ea04ef3fc64558::t_74740d055be4cf 57-62
+internal/status/status.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 43-45
+internal/tmux/tmux_test.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 5,14-18,24,51,130,135
+internal/config/config.go
+  s_ea04ef3fc64558::t_6c00c0bb55d1e2 57-62,196-197,326-331
+internal/ui/review_test.go
+  s_ea04ef3fc64558::t_4c49ac37436920 149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f2577c9a02172b0057ca7732aae1f98bc866d73c",
+  "prompts": {},
+  "sessions": {
+    "s_ea04ef3fc64558": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ae78cb4-3147-4175-9c43-00ac9b535d59",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
