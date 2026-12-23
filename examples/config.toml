@@ -54,6 +54,12 @@ create = ["sh", "-c", 'ASANAMATE_REPO="$ASANAMUX_REPO" exec python3 "$HOME/.conf
 # The tmux key that returns to the sidebar from any asanamux pane; "" binds none.
 focus_key = "M-s"
 
+[suspend]
+# Suspend a done ticket's parked panes after this long; "0" turns this off.
+after = "2h"
+# Let at most this many parked panes keep running; 0 turns this off.
+max_running = 8
+
 [cleanup]
 interval = "1h"
 merged_into = "origin/release"

@@ -222,8 +222,9 @@ func (r Runner) start(ctx context.Context, tk ticket, s config.Step, target stri
 	return "", fmt.Errorf("%s steps are marked done by hand", s.Type)
 }
 
-// sendToChat sends a prompt to the newest live fix chat and presses Enter;
-// with none, it starts a fix chat with the prompt.
+// sendToChat sends a prompt to the newest live fix chat and presses Enter,
+// resuming the chat first when it is suspended; with none, it starts a fix
+// chat with the prompt.
 func (r Runner) sendToChat(ctx context.Context, tk ticket, prompt string) (string, error) {
 	panes, err := r.Tmux.Panes(ctx)
 	if err != nil {
@@ -232,7 +233,7 @@ func (r Runner) sendToChat(ctx context.Context, tk ticket, prompt string) (strin
 	for i := len(tk.t.Chats) - 1; i >= 0; i-- {
 		c := tk.t.Chats[i]
 		if info, ok := panes[c.Pane]; c.Kind == state.KindFix && ok && !info.Dead {
-			return c.Pane, r.Tmux.Paste(ctx, c.Pane, prompt, true)
+			return c.Pane, r.Chats.Send(ctx, tk.t.ID, c, prompt, true)
 		}
 	}
 	s, _ := r.Store.Load()

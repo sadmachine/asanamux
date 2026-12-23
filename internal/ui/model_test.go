@@ -153,6 +153,11 @@ func (f *fakeTmux) called(prefix string) []string {
 	return out
 }
 
+// pastes lists the pastes, which tmux runs behind a check of the pane.
+func (f *fakeTmux) pastes() []string {
+	return slices.DeleteFunc(f.called("tmux if-shell"), func(c string) bool { return !strings.Contains(c, "paste-buffer") })
+}
+
 func newTestModel(t *testing.T, ft *fakeTmux, tickets ...state.Ticket) (*Model, *cmdrun.Fake) {
 	t.Helper()
 	st := state.Store{Dir: t.TempDir()}
@@ -436,7 +441,7 @@ func TestEnterSwapsChatPane(t *testing.T) {
 	m, _ := newTestModel(t, ft, state.Ticket{ID: "42", Title: "t", Profile: "default", Chats: []state.Chat{{ID: "c1", Kind: "fix", Pane: "%9"}}})
 	selectRow(t, m, ChatRow, "c1")
 	press(m, "enter")
-	if got := ft.called("tmux swap-pane"); len(got) != 1 || got[0] != "tmux swap-pane -d -s %9 -t %2" {
+	if got := ft.called("tmux swap-pane"); len(got) != 1 || !strings.HasPrefix(got[0], "tmux swap-pane -d -s %9 -t %2 ;") {
 		t.Fatalf("%v", got)
 	}
 	if m.shown != "%9" {
@@ -870,7 +875,7 @@ func TestEnterOnTicketOpensIdleChat(t *testing.T) {
 	}
 	selectRow(t, m, TicketRow, "42")
 	press(m, "enter")
-	if got := ft.called("tmux swap-pane"); len(got) != 1 || got[0] != "tmux swap-pane -d -s %9 -t %2" {
+	if got := ft.called("tmux swap-pane"); len(got) != 1 || !strings.HasPrefix(got[0], "tmux swap-pane -d -s %9 -t %2 ;") {
 		t.Fatalf("%v", got)
 	}
 }

@@ -30,6 +30,9 @@ type Starter struct {
 	Store state.Store
 	Tmux  tmux.Client
 	Run   cmdrun.Runner
+	// ReadyTimeout is how long Send waits for a resumed chat to take input;
+	// zero means a minute.
+	ReadyTimeout time.Duration
 }
 
 // StartRequest describes a new chat. StepPrompt is appended last, for steps
@@ -209,7 +212,14 @@ func ResumeCommand(c state.Chat, prov config.Provider) []string {
 	return nil
 }
 
-// Resume reopens a stopped chat with its provider's resume command.
+// CanResume reports whether c's provider can resume it. Linked chats resume
+// through asana-sessions.
+func CanResume(c state.Chat, cfg config.Config) bool {
+	return c.Linked || len(ResumeCommand(c, cfg.Agent.Providers[c.Provider])) > 0
+}
+
+// Resume reopens a stopped chat with its provider's resume command. A
+// suspended chat resumes in the pane it already has.
 func (s Starter) Resume(ctx context.Context, ticketID, chatID string) (state.Chat, error) {
 	return s.resume(ctx, ticketID, chatID, state.Chat{})
 }
@@ -255,8 +265,18 @@ func (s Starter) resume(ctx context.Context, ticketID, chatID string, c state.Ch
 		argv = append(argv, agentArgs(c)...)
 	}
 	p, _ := s.Cfg.Profile(t.Profile)
+	spec := tmux.PaneSpec{Dir: dir, Env: s.env(*t, p), Argv: argv}
 	previous := c.Pane
-	c.Pane, err = s.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: dir, Env: s.env(*t, p), Argv: argv})
+	if previous != "" {
+		panes, err := s.Tmux.Panes(ctx)
+		if err != nil {
+			return c, err
+		}
+		if info := panes[previous]; !info.SuspendedAt.IsZero() && !info.Dead {
+			return c, s.wake(ctx, *t, c, spec)
+		}
+	}
+	c.Pane, err = s.Tmux.NewParkedPane(ctx, spec)
 	if err != nil {
 		return c, err
 	}

@@ -53,7 +53,7 @@ func (h Hunk) hunk(ctx context.Context, args ...string) (string, error) {
 }
 
 // Session is one live Hunk window and the tmux pane it runs in.
-type Session struct{ ID, Repo, Pane string }
+type Session struct{ ID, Repo, Pane, Revision string }
 
 // Sessions lists the live Hunk windows.
 func (h Hunk) Sessions(ctx context.Context) ([]Session, error) {
@@ -65,7 +65,10 @@ func (h Hunk) Sessions(ctx context.Context) ([]Session, error) {
 		Sessions []struct {
 			SessionID string `json:"sessionId"`
 			RepoRoot  string `json:"repoRoot"`
-			Terminal  struct {
+			Review    struct {
+				Revision string `json:"revision"`
+			} `json:"review"`
+			Terminal struct {
 				Locations []struct {
 					Source string `json:"source"`
 					PaneID string `json:"paneId"`
@@ -78,7 +81,7 @@ func (h Hunk) Sessions(ctx context.Context) ([]Session, error) {
 	}
 	var list []Session
 	for _, s := range reply.Sessions {
-		ses := Session{ID: s.SessionID, Repo: s.RepoRoot}
+		ses := Session{ID: s.SessionID, Repo: s.RepoRoot, Revision: s.Review.Revision}
 		for _, l := range s.Terminal.Locations {
 			if l.Source == "tmux" {
 				ses.Pane = l.PaneID
@@ -102,6 +105,32 @@ func (h Hunk) inPane(ctx context.Context, pane string) (string, error) {
 		}
 	}
 	return "", fmt.Errorf("no Hunk window in pane %s", pane)
+}
+
+// Disposable reports whether the Hunk window in pane can be closed and opened
+// again on sha without losing anything: it shows sha and holds no notes. Hunk
+// keeps notes only in memory. A note still being typed is not listed, so the
+// caller must look for that on the screen.
+func (h Hunk) Disposable(ctx context.Context, pane, sha string) (bool, error) {
+	list, err := h.Sessions(ctx)
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(list, func(s Session) bool { return s.Pane == pane && s.Revision == sha })
+	if i < 0 {
+		return false, nil
+	}
+	out, err := h.hunk(ctx, "comment", "list", list[i].ID, "--type", "all", "--json")
+	if err != nil {
+		return false, err
+	}
+	var reply struct {
+		Comments *[]json.RawMessage `json:"comments"`
+	}
+	if err := json.Unmarshal([]byte(out), &reply); err != nil {
+		return false, fmt.Errorf("hunk session comment: %w", err)
+	}
+	return reply.Comments != nil && len(*reply.Comments) == 0, nil
 }
 
 // Reload shows sha in the Hunk window in pane.

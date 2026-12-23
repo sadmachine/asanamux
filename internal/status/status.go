@@ -40,7 +40,9 @@ type Ticket struct {
 type Chat struct {
 	ID       string `json:"id"`
 	Provider string `json:"provider"`
-	Live     bool   `json:"live"`
+	Live     bool   `json:"live"` // its pane is open, running or suspended
+	// Suspended chats keep their pane and resume in it.
+	Suspended bool `json:"suspended,omitempty"`
 }
 
 func file(dir string) string { return filepath.Join(dir, "status.json") }

@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -12,6 +13,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamux/internal/config"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/suspend"
 	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
@@ -27,6 +29,7 @@ const usage = `usage:
   asanamux status [--json] [<id>...]               print each open ticket's group, age, and reason
   asanamux ui                                      run the sidebar (used by the asanamux session)
   asanamux summary [<id>]                          show a ticket summary (used by the work pane)
+  asanamux resume <pane>                           start a suspended pane again (used by its placeholder)
   asanamux check                                   load the config and state (used before a reload)
   asanamux version                                 print the version
 `
@@ -54,7 +57,7 @@ func run(args []string) int {
 		if st, err = state.DefaultStore(); err == nil {
 			err = runStatus(args[1:], st.Dir, time.Now(), os.Stdout)
 		}
-	case "", "add", "select", "next", "summary", "ui", "check":
+	case "", "add", "select", "next", "summary", "ui", "check", "resume":
 		err = withDeps(func(cfg config.Config, st state.Store) error {
 			switch name {
 			case "add":
@@ -74,6 +77,12 @@ func run(args []string) int {
 				return err
 			}
 			c := tmux.Client{Run: cmdrun.Exec{}}
+			if name == "resume" {
+				if len(args) != 2 {
+					return errors.New("resume needs one tmux pane ID")
+				}
+				return suspend.Manager{Cfg: cfg, Store: st, Tmux: c, Run: c.Run, Self: self, Now: time.Now}.Restore(ctx, args[1])
+			}
 			if name == "next" {
 				return runNext(ctx, st, cfg, c, self, os.Stdout)
 			}

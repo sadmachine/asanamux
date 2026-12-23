@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/sadmachine/asanamux/internal/cmdrun"
 )
@@ -22,9 +23,9 @@ const (
 	Park = "asanamux-park"
 )
 
-// hold keeps a new parked pane alive until it is respawned with its real
+// holdCommand keeps a new parked pane alive until it is respawned with its real
 // command, so remain-on-exit is set before that command can exit.
-var hold = []string{"sleep", "86400"}
+var holdCommand = []string{"sleep", "86400"}
 
 const holdArgv = "sleep 86400"
 
@@ -56,6 +57,14 @@ type PaneInfo struct {
 	Owner          string // role/ticket, set by the sidebar
 	ReaderTicket   string
 	DescriptionSHA string
+
+	// Set by asanamux to suspend and restore the pane; see suspend.go.
+	PID                      string
+	Kind, Ticket             string
+	Repo, Commit             string
+	Parked                   time.Time
+	SuspendedAt, RestoringAt time.Time
+	AgentState, Error        string
 }
 
 func (c Client) base() []string {
@@ -142,15 +151,16 @@ func (c Client) NewParkedPane(ctx context.Context, spec PaneSpec) (string, error
 	}
 	var out string
 	if ok {
-		out, err = c.tmux(ctx, nil, append([]string{"new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=" + Park + ":"}, hold...)...)
+		out, err = c.tmux(ctx, nil, append([]string{"new-window", "-d", "-P", "-F", "#{pane_id}", "-t", "=" + Park + ":"}, holdCommand...)...)
 	} else {
-		out, err = c.tmux(ctx, nil, append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", Park}, hold...)...)
+		out, err = c.tmux(ctx, nil, append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", Park}, holdCommand...)...)
 	}
 	if err != nil {
 		return "", err
 	}
 	pane := strings.TrimSpace(out)
-	if _, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, "remain-on-exit", "on"); err != nil {
+	if _, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, "remain-on-exit", "on",
+		";", "set-option", "-p", "-t", pane, ParkedOption, unix(time.Now())); err != nil {
 		return "", err
 	}
 	if err := c.Respawn(ctx, pane, spec); err != nil {
@@ -162,8 +172,7 @@ func (c Client) NewParkedPane(ctx context.Context, spec PaneSpec) (string, error
 
 // Respawn replaces pane's command with spec, keeping the pane and its place.
 func (c Client) Respawn(ctx context.Context, pane string, spec PaneSpec) error {
-	args := append([]string{"respawn-pane", "-k", "-t", pane}, spec.flags()...)
-	_, err := c.tmux(ctx, nil, append(args, spec.Argv...)...)
+	_, err := c.tmux(ctx, nil, respawn(pane, spec)...)
 	return err
 }
 
@@ -210,21 +219,33 @@ func (c Client) BindFocus(ctx context.Context, key string) error {
 	return err
 }
 
-// Swap puts pane where shown is; shown takes pane's old place.
+// Swap puts pane where shown is; shown takes pane's old place, parked from
+// now on.
 func (c Client) Swap(ctx context.Context, shown, pane string) error {
-	_, err := c.tmux(ctx, nil, "swap-pane", "-d", "-s", pane, "-t", shown)
+	_, err := c.tmux(ctx, nil, "swap-pane", "-d", "-s", pane, "-t", shown,
+		";", "set-option", "-p", "-t", shown, ParkedOption, unix(time.Now()))
 	return err
 }
 
 // Paste types text into pane as a bracketed paste, then Enter when enter.
 // The buffer is named for the pane, so pastes into two panes cannot mix.
+// A suspended pane takes no paste: that is ErrSuspended. The paste restarts
+// the pane's parked time, so the pane is not suspended before its agent has
+// started on the text.
 func (c Client) Paste(ctx context.Context, pane, text string, enter bool) error {
 	buf := "asanamux-" + pane
 	if _, err := c.tmux(ctx, strings.NewReader(text), "load-buffer", "-b", buf, "-"); err != nil {
 		return err
 	}
-	if _, err := c.tmux(ctx, nil, "paste-buffer", "-p", "-d", "-b", buf, "-t", pane); err != nil {
+	ok, err := c.onlyIf(ctx, pane, "#{?"+asleep+",,1}",
+		[]string{"set-option", "-p", "-t", pane, ParkedOption, unix(time.Now())},
+		[]string{"paste-buffer", "-p", "-d", "-b", buf, "-t", pane})
+	if err != nil {
 		return err
+	}
+	if !ok {
+		_, _ = c.tmux(ctx, nil, "delete-buffer", "-b", buf)
+		return ErrSuspended
 	}
 	if enter {
 		_, err := c.tmux(ctx, nil, "send-keys", "-t", pane, "Enter")
@@ -233,11 +254,17 @@ func (c Client) Paste(ctx context.Context, pane, text string, enter bool) error 
 	return nil
 }
 
+// paneFields are the formats Panes reads, in PaneInfo's parsing order. The
+// repo path comes last, since only it could hold a tab.
+var paneFields = []string{"pane_id", "pane_dead", "pane_dead_status", "session_name", summaryOption, "pane_width}x#{pane_height",
+	"window_id", OwnerOption, ReaderOption, DescriptionOption, "pane_pid", KindOption, TicketOption, CommitOption, ParkedOption,
+	suspendedOption, restoringOption, agentStateOption, errorOption, RepoOption}
+
+var panesFormat = "#{" + strings.Join(paneFields, "}\t#{") + "}"
+
 // Panes lists every pane on the server. No server means no panes.
 func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
-	const format = "#{pane_id}\t#{pane_dead}\t#{pane_dead_status}\t#{session_name}\t#{" + summaryOption + "}\t" +
-		"#{pane_width}x#{pane_height}\t#{window_id}\t#{" + OwnerOption + "}\t#{" + ReaderOption + "}\t#{" + DescriptionOption + "}"
-	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "list-panes", "-a", "-F", format)})
+	r, err := c.Run.Run(ctx, cmdrun.Cmd{Argv: append(c.base(), "list-panes", "-a", "-F", panesFormat)})
 	if err != nil {
 		return nil, err
 	}
@@ -249,14 +276,19 @@ func (c Client) Panes(ctx context.Context) (map[string]PaneInfo, error) {
 		return nil, fmt.Errorf("tmux list-panes: %s", strings.TrimSpace(r.Stderr))
 	}
 	for _, line := range strings.Split(strings.Trim(r.Stdout, "\n"), "\n") {
-		f := strings.Split(line, "\t")
-		if len(f) != 10 {
+		f := strings.SplitN(line, "\t", len(paneFields))
+		if len(f) < 10 {
 			continue
+		}
+		for len(f) < len(paneFields) {
+			f = append(f, "")
 		}
 		status, _ := strconv.Atoi(f[2])
 		panes[f[0]] = PaneInfo{
 			Dead: f[1] == "1", ExitStatus: status, Session: f[3], Summary: f[4] == "1",
 			Size: f[5], Window: f[6], Owner: f[7], ReaderTicket: f[8], DescriptionSHA: f[9],
+			PID: f[10], Kind: f[11], Ticket: f[12], Commit: f[13], Parked: parseUnix(f[14]), SuspendedAt: parseUnix(f[15]),
+			RestoringAt: parseUnix(f[16]), AgentState: f[17], Error: f[18], Repo: f[19],
 		}
 	}
 	return panes, nil
@@ -326,6 +358,7 @@ const OwnerOption = "@asanamux-owner"
 // ParkSplit moves a split into its own window alongside parked work panes.
 func (c Client) ParkSplit(ctx context.Context, pane, owner string) error {
 	_, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, OwnerOption, owner,
+		";", "set-option", "-p", "-t", pane, ParkedOption, unix(time.Now()),
 		";", "break-pane", "-d", "-s", pane, "-t", "="+Park+":")
 	return err
 }

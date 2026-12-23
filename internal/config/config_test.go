@@ -249,3 +249,28 @@ func TestReaderCommands(t *testing.T) {
 		}
 	}
 }
+
+func TestSuspendConfig(t *testing.T) {
+	for text, want := range map[string]struct {
+		after time.Duration
+		most  int
+		err   string
+	}{
+		"":                               {2 * time.Hour, 8, ""},
+		`after = "30m"`:                  {30 * time.Minute, 8, ""},
+		"after = \"0\"\nmax_running = 0": {0, 0, ""},
+		`after = "-1h"`:                  {err: "suspend.after"},
+		`max_running = -1`:               {err: "suspend.max_running"},
+	} {
+		c, err := Load(writeConfig(t, "[suspend]\n"+text))
+		if want.err != "" {
+			if err == nil || !strings.Contains(err.Error(), want.err) {
+				t.Fatalf("%s: error %v", text, err)
+			}
+			continue
+		}
+		if err != nil || c.Suspend.After.Duration != want.after || c.Suspend.MaxRunning != want.most {
+			t.Fatalf("%s: %+v, %v", text, c.Suspend, err)
+		}
+	}
+}

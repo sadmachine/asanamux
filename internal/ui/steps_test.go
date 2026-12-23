@@ -91,7 +91,7 @@ func TestConfirmFixStartsDevPushInFixChat(t *testing.T) {
 			load = c
 		}
 	}
-	if got := cmdrun.StdinText(load); got != "/fuse-dev-push" || len(ft.called("tmux paste-buffer -p -d -b asanamux-%9 -t %9")) != 1 {
+	if got, pastes := cmdrun.StdinText(load), ft.pastes(); got != "/fuse-dev-push" || len(pastes) != 1 || !strings.Contains(pastes[0], "-t %9 ") {
 		t.Fatalf("prompt %q, calls %v", got, ft.calls)
 	}
 }
@@ -100,7 +100,7 @@ func TestCancelFixLeavesStepsUnchanged(t *testing.T) {
 	m, ft, _ := devPushModel(t)
 	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	s, _ := m.deps.Store.Load()
-	if m.dialog != nil || cmd != nil || len(ft.called("tmux paste-buffer")) != 0 {
+	if m.dialog != nil || cmd != nil || len(ft.pastes()) != 0 {
 		t.Fatal("cancel did not close cleanly")
 	}
 	for _, ticket := range []*state.Ticket{m.ticket("42"), s.Ticket("42")} {
@@ -188,7 +188,7 @@ func TestEnterOnStepOpensNewestChat(t *testing.T) {
 	m, ft := chatStepModel(t, state.Chat{ID: "c1", Kind: "fix", Pane: "%8"}, state.Chat{ID: "c2", Kind: "fix", Pane: "%9"})
 	selectRow(t, m, StepRow, "fix")
 	press(m, "enter")
-	if got := ft.called("tmux swap-pane"); len(got) != 1 || got[0] != "tmux swap-pane -d -s %9 -t %2" {
+	if got := ft.called("tmux swap-pane"); len(got) != 1 || !strings.HasPrefix(got[0], "tmux swap-pane -d -s %9 -t %2 ;") {
 		t.Fatalf("%v", got)
 	}
 }
