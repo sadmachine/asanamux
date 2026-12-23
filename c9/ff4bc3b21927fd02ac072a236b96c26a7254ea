@@ -1,0 +1,55 @@
+internal/ui/dialog_chat.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 367-368,371-376,387,392
+internal/ui/status.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 64
+internal/ui/chrome.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 230,243-246,251
+internal/ui/model_test.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 1062-1068
+CHANGELOG.md
+  s_ea04ef3fc64558::t_74740d055be4cf 7-11
+internal/ui/refresh.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 7,79-91,93
+internal/ui/view.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 556-558
+internal/ui/dialog_sessions.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 89
+internal/ui/model.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 387-388
+  s_ea04ef3fc64558::t_729e46d318b1d3 24,72-77,143,332,334-336,357,365,367,369,385-386,389-401,527-533,800,820-831,838,852-857,932,956-958,988
+internal/ui/suspend.go
+  s_ea04ef3fc64558::t_67ebd60d9a2f3a 27-28,94,108
+  s_ea04ef3fc64558::t_729e46d318b1d3 1-26,29-93,95-107,109-160
+README.md
+  s_ea04ef3fc64558::t_74740d055be4cf 111-112,118-119,136-137,211-247,488-489
+internal/ui/review.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 16,64-67,74-76,82-98,112-113,115-119,257-259,263,268,273,281-283,285-286,343
+internal/ui/panes.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 31,63-64,151-152
+internal/ui/summary.go
+  s_ea04ef3fc64558::t_3594d4797fc8c8 400
+internal/ui/suspend_test.go
+  s_ea04ef3fc64558::t_98b79e48df1860 11-12,52,60-66,93,121,151,158,165,223,233-234
+  s_ea04ef3fc64558::t_6264b3580d70ea 53-59,77,101,166,171,176,205,226,235,256
+  s_ea04ef3fc64558::t_bee42ef10efd89 1-4,6-10,13-33,35-51,67-76,78-92,94-100,102-120,122-150,152-157,159-164,167-170,172-175,177-194,196-202,209,214-222,224-225,227-232,236-255,257-266,268,271-272,274-279,281-284
+  s_ea04ef3fc64558::t_2703bce36f76e9 5,195,203-204,206-208,210-213,267,269-270,273,280
+  s_ea04ef3fc64558::t_7d0121cc5e6143 34
+internal/ui/review_test.go
+  s_ea04ef3fc64558::t_61e5caca4f24c6 9-10,141-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c9ff4bc3b21927fd02ac072a236b96c26a7254ea",
+  "prompts": {},
+  "sessions": {
+    "s_ea04ef3fc64558": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ae78cb4-3147-4175-9c43-00ac9b535d59",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
