@@ -122,7 +122,7 @@ func (m *Model) switchTicket(id string) {
 			}
 		}
 		if ticket != "" {
-			if m.fail(client.ParkSplit(ctx, pane, "split/"+ticket)) {
+			if m.fail(client.ParkSplit(ctx, side, pane, "split/"+ticket)) {
 				if !m.fail(m.syncPanes()) {
 					m.restoreSplits(m.active)
 				}

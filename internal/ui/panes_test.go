@@ -74,6 +74,10 @@ func TestIntegrationTicketPanes(t *testing.T) {
 	if got := geometry(); got != original {
 		t.Fatalf("pane geometry changed:\n%s want:\n%s", got, original)
 	}
+	// `asanamux next` can switch tickets while a split has the focus.
+	if err := c.Focus(ctx, extra); err != nil {
+		t.Fatal(err)
+	}
 	check("73", other, false)
 	if got := display(side, "#{pane_width}"); got != "18\n" {
 		t.Fatalf("other sidebar width %s", got)
@@ -85,7 +89,12 @@ func TestIntegrationTicketPanes(t *testing.T) {
 	if got := geometry(); got != original {
 		t.Fatalf("replacement pane geometry:\n%s want:\n%s", got, original)
 	}
-
+	// tmux 3.8 saves the active pane with the layout.
+	if err := c.Focus(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+	check("73", other, false)
+	check("42", work, true)
 }
 
 func TestLateStepStaysWithTicket(t *testing.T) {
