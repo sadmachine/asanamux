@@ -13,6 +13,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/review"
 	"github.com/sadmachine/asanamux/internal/state"
+	"github.com/sadmachine/asanamux/internal/suspend"
 	"github.com/sadmachine/asanamux/internal/tmux"
 )
 
@@ -60,23 +61,41 @@ func (m *Model) openCommit(ticketID, sha string) {
 		return
 	}
 	ctx := context.Background()
+	// The window may have been suspended since the last refresh.
+	if m.fail(m.syncPanes()) {
+		return
+	}
 	h := review.Hunk{Run: m.deps.Run}
 	hp := m.hunk[ticketID]
 	pane := hp.pane
 	if !m.alive(pane) || hp.repo != repo.Path {
 		pane = m.liveHunk(ctx, ticketID, repo.Path)
 	}
-	if pane != "" {
-		if m.fail(h.Reload(ctx, pane, sha)) {
-			return
-		}
-	} else {
-		p, err := m.deps.Tmux.NewParkedPane(ctx, tmux.PaneSpec{Dir: repo.Path, Argv: []string{"hunk", "show", sha}})
+	switch info := m.panes[pane]; {
+	case pane == "":
+		p, err := m.deps.Tmux.NewParkedPane(ctx, suspend.HunkSpec(repo.Path, sha))
 		if m.fail(err) {
 			return
 		}
 		pane = p
 		m.panes[p] = paneAlive
+	case info.Suspended():
+		// Restore reads the commit from the pane's tags.
+		if m.fail(m.tagHunk(ticketID, pane, repo.Path, sha)) || m.fail(m.suspender().Restore(ctx, pane)) {
+			return
+		}
+	default:
+		err := h.Reload(ctx, pane, sha)
+		if err != nil && info.Restoring() {
+			// Hunk is still starting and has not joined its session list.
+			err = m.deps.Tmux.Respawn(ctx, pane, suspend.HunkSpec(repo.Path, sha))
+		}
+		if m.fail(err) {
+			return
+		}
+	}
+	if m.fail(m.tagHunk(ticketID, pane, repo.Path, sha)) {
+		return
 	}
 	m.hunk[ticketID] = hunkPane{pane: pane, repo: repo.Path, sha: sha}
 	m.display(pane)
@@ -90,8 +109,14 @@ func (m *Model) openCommit(ticketID, sha string) {
 }
 
 // liveHunk returns the pane of a Hunk window already open on repo, such as
-// one left from before the sidebar restarted, or "" when there is none.
+// one left from before the sidebar restarted, or "" when there is none. A
+// suspended window counts, though Hunk does not list it.
 func (m *Model) liveHunk(ctx context.Context, ticketID, repo string) string {
+	for pane, info := range m.panes {
+		if info.Suspended() && info.Kind == tmux.KindHunk && info.Ticket == ticketID && info.Repo == repo {
+			return pane
+		}
+	}
 	list, _ := review.Hunk{Run: m.deps.Run}.Sessions(ctx)
 	for _, s := range list {
 		owner := m.panes[s.Pane].Owner
@@ -229,22 +254,23 @@ func (m *Model) latestFixChat(ticketID string) (state.Chat, bool) {
 }
 
 // sendNote pastes a review note about what Hunk shows into the fix chat,
-// without pressing Enter, so the user can edit it there.
-func (m *Model) sendNote(ticketID, note string) {
+// without pressing Enter, so the user can edit it there. It runs in the
+// background, since a suspended chat has to resume first.
+func (m *Model) sendNote(ticketID, note string) tea.Cmd {
 	hp := m.hunk[ticketID]
 	if !m.alive(hp.pane) {
 		m.status = "open a commit in Hunk first"
-		return
+		return nil
 	}
 	c, ok := m.latestFixChat(ticketID)
 	if !ok {
 		m.status = "no running fix chat"
-		return
+		return nil
 	}
 	ctx := context.Background()
 	loc, err := review.Hunk{Run: m.deps.Run}.Context(ctx, hp.pane)
 	if m.fail(err) {
-		return
+		return nil
 	}
 	rel := filepath.Base(hp.repo)
 	for _, r := range m.repos[ticketID] {
@@ -252,9 +278,12 @@ func (m *Model) sendNote(ticketID, note string) {
 			rel = r.Rel
 		}
 	}
-	if !m.fail(m.deps.Tmux.Paste(ctx, c.Pane, review.NoteText(rel, loc, note), false)) {
-		m.status = "note pasted into the fix chat; send it there"
+	m.status = "pasting the note…"
+	if m.chatSuspended(c) {
+		m.status = "resuming the fix chat for the note…"
 	}
+	s, text := m.starter(), review.NoteText(rel, loc, note)
+	return func() tea.Msg { return notePastedMsg{s.Send(ctx, ticketID, c, text, false)} }
 }
 
 // openNote opens the note box at the sidebar's foot, naming the fix chat
@@ -311,7 +340,7 @@ func (d *noteDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 	case "enter":
 		m.closeDialog()
 		if note := d.text.String(); note != "" {
-			m.sendNote(d.ticketID, note)
+			return m.sendNote(d.ticketID, note)
 		}
 	default:
 		d.text.key(msg)

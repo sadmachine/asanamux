@@ -1059,7 +1059,13 @@ func TestCustomTicketReaders(t *testing.T) {
 				press(m, "}")
 			}
 			m.Update(pollMsg{drafts: []string{"OPS-42"}})
-			if got := ft.called("tmux respawn-pane -k -t " + reader); len(got) != 1 || !strings.HasSuffix(got[0], "/bin/echo draft --key=OPS-42") {
+			if parked {
+				// The draft waits, suspended, until its ticket is selected.
+				if got := ft.called("tmux respawn-pane -k -t " + reader); len(got) != 1 || !strings.Contains(got[0], "comment draft suspended") {
+					t.Fatalf("parking draft: %v", got)
+				}
+				m.syncPanes()
+			} else if got := ft.called("tmux respawn-pane -k -t " + reader); len(got) != 1 || !strings.HasSuffix(got[0], "/bin/echo draft --key=OPS-42") {
 				t.Fatalf("reloading reader: %v", got)
 			}
 			if len(ft.called("tmux split-window")) != 1 || ft.visible[reader] == parked {

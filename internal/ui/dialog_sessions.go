@@ -86,8 +86,7 @@ func (d *sessionsDialog) handle(m *Model, msg tea.KeyPressMsg) tea.Cmd {
 		}
 		for _, c := range t.Chats {
 			if c.Provider == row.Provider && c.SessionID == row.Session && m.alive(c.Pane) {
-				m.showFocused(c.Pane)
-				return nil
+				return m.show(Row{Kind: ChatRow, TicketID: t.ID, ChatID: c.ID})
 			}
 		}
 		if row.Activity == "active" {

@@ -61,7 +61,7 @@ func (m *Model) statusFile() status.File {
 		st := status.Ticket{ID: t.ID, Title: t.Title, URL: t.URL, Branch: t.Branch, Group: v.Group.Key(), Stage: v.Stage,
 			Reason: m.reason(t), Since: m.since[t.ID], Dirty: m.dirty[t.ID]}
 		for _, c := range t.Chats {
-			st.Chats = append(st.Chats, status.Chat{ID: c.ID, Provider: c.Provider, Live: m.alive(c.Pane)})
+			st.Chats = append(st.Chats, status.Chat{ID: c.ID, Provider: c.Provider, Live: m.alive(c.Pane), Suspended: m.chatSuspended(c)})
 		}
 		f.Counts[st.Group]++
 		f.Tickets = append(f.Tickets, st)

@@ -553,6 +553,9 @@ func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...str
 		}
 		return m.sym.states["stopped"], "ended", muted.Render
 	}
+	if info := m.panes[c.Pane]; info.Suspended() {
+		return m.sym.states["stopped"], "suspended " + Age(m.deps.Now().Sub(info.SuspendedAt)), muted.Render
+	}
 	switch s := m.agents[c.ID].State; s {
 	case agentsrc.Working:
 		return m.sym.spinner(m.spin), s, working.Render

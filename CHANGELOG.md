@@ -4,6 +4,11 @@
 
 ### New
 
+**Free the memory of parked panes.** Chats, readers, and Hunk windows of
+tickets you are not using are suspended and come back in the same place when
+you return. Press `enter` on a suspended chat to resume it. Set the limits
+with `suspend.after` and `suspend.max_running`.
+
 **Read Inbox tickets before adding them.** Press `T` on an Inbox row to open
 its ticket.
 

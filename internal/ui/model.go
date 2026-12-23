@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +21,7 @@ import (
 	"github.com/sadmachine/asanamux/internal/prs"
 	"github.com/sadmachine/asanamux/internal/state"
 	"github.com/sadmachine/asanamux/internal/status"
+	"github.com/sadmachine/asanamux/internal/suspend"
 	"github.com/sadmachine/asanamux/internal/tmux"
 	"github.com/sadmachine/asanamux/internal/workflow"
 )
@@ -69,7 +69,12 @@ type Model struct {
 	previewSize string
 	summary     map[string]string // ticket ID -> parked summary pane
 	hunk        map[string]hunkPane
-	status      string // what the last action said
+	// visit counts ticket switches; restoreVisit is the last one whose
+	// suspended panes were scheduled to start again.
+	visit, restoreVisit int
+	sweeping            bool
+	placeholder         map[string]string // the text last drawn in the shown placeholder
+	status              string            // what the last action said
 	// refreshErr is the last refresh's first error, shown while status is
 	// empty and cleared by a refresh without errors.
 	refreshErr              string
@@ -135,7 +140,7 @@ func New(d Deps) *Model {
 	if d.Now == nil {
 		d.Now = time.Now
 	}
-	return &Model{deps: d, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, closed: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
+	return &Model{deps: d, visit: 1, sym: configSymbols(d.Cfg), lastCleanup: d.Now(), views: map[string]workflow.View{}, expanded: map[string]bool{}, closed: map[string]bool{}, summary: map[string]string{}, hunk: map[string]hunkPane{},
 		panes: map[string]tmux.PaneInfo{}, agents: map[string]agentsrc.Row{}, since: map[string]time.Time{}, sinceKey: map[string]string{}, width: 36, height: 40, selBg: selDark}
 }
 
@@ -324,7 +329,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if !m.zoomed && after.TicketID != m.active {
 		m.switchTicket(after.TicketID)
 	}
+	m.drawPlaceholder()
 	m.syncChrome()
+	if restore := m.scheduleRestore(); restore != nil {
+		cmd = tea.Batch(cmd, restore)
+	}
 	return model, cmd
 }
 
@@ -345,6 +354,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case snapshotMsg:
 		m.refreshing = false
 		m.apply(msg)
+		m.settleRestores()
 		m.offerResume()
 		m.selectPending()
 		next := m.selectNext()
@@ -352,11 +362,11 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.shown == "" && msg.panes != nil {
 			m.findWork()
 		}
-		var inbox tea.Cmd
+		var inbox, sweep tea.Cmd
 		if msg.slow {
-			inbox = m.refreshInbox()
+			inbox, sweep = m.refreshInbox(), m.sweep()
 		}
-		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, next)
+		poll := tea.Batch(m.pollSteps(msg.slow), m.animate(), inbox, sweep, next)
 		if m.refreshAgain {
 			m.refreshAgain = false
 			return m, tea.Batch(m.refresh(), poll)
@@ -372,6 +382,23 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = "Draft saved. Cannot open ticket: " + err.Error()
 			}
 		}
+	case restoreMsg:
+		return m, m.restoreVisible(msg.visit)
+	case checkRestoreMsg:
+		return m, m.refresh()
+	case suspendedMsg:
+		m.sweeping = false
+		if msg.err != nil {
+			m.status = "suspend: " + msg.err.Error()
+		}
+		if msg.count > 0 {
+			return m, m.refresh()
+		}
+	case notePastedMsg:
+		if !m.fail(msg.err) {
+			m.status = "note pasted into the fix chat; send it there"
+		}
+		return m, m.refresh()
 	case stepStartedMsg:
 		return m, m.stepStarted(msg)
 	case tickMsg:
@@ -496,6 +523,13 @@ func (m *Model) selectNext() tea.Cmd {
 	m.reveal(id)
 	if id != m.active {
 		m.switchTicket(id)
+	}
+	// Going to a ticket is browsing, which never resumes a chat.
+	if t := m.ticket(id); t != nil {
+		if c := m.chat(t, m.attention(t).chat); c != nil && m.chatSuspended(*c) {
+			m.showFocused(c.Pane)
+			return nil
+		}
 	}
 	return m.show(Row{Kind: TicketRow, TicketID: id})
 }
@@ -763,20 +797,10 @@ func (m *Model) draftReader(id string, parked bool) (string, error) {
 }
 
 func (m *Model) openTicket(id string, comment bool) error {
-	if err := state.ValidID(id); err != nil {
-		return err
-	}
-	command := m.deps.Cfg.Ticket.Read
-	if comment {
-		command = m.deps.Cfg.Comment.Review
-	}
-	argv := cmdrun.Expand(command, cmdrun.Vars{"id": id})
-	bin, err := exec.LookPath(argv[0])
+	spec, err := suspend.TicketSpec(m.deps.Cfg, id, comment)
 	if err != nil {
 		return err
 	}
-	argv[0] = bin
-	spec := tmux.PaneSpec{Argv: argv}
 	ctx, client := bgctx(), m.deps.Tmux
 	park := comment && id != m.active
 	var pane string
@@ -793,14 +817,25 @@ func (m *Model) openTicket(id string, comment bool) error {
 			if m.reader.ID == pane {
 				m.reader = tmux.WindowPane{}
 			}
-			if err := client.Respawn(ctx, pane, spec); err != nil || park {
+			if park {
+				_, err := m.suspender().NewDraft(ctx, pane, id)
+				return err
+			}
+			if err := client.Respawn(ctx, pane, spec); err != nil {
+				return err
+			}
+			// The reader may have been suspended or on its way back.
+			if err := client.Awake(ctx, pane, tmux.KindDraft); err != nil {
+				return err
+			}
+			if err := client.SetOptions(ctx, tmux.PaneOption(pane, tmux.KindOption, tmux.KindDraft), tmux.PaneOption(pane, tmux.TicketOption, id)); err != nil {
 				return err
 			}
 			return client.Focus(ctx, pane)
 		}
 	}
 	if park {
-		pane, err = client.NewParkedPane(ctx, spec)
+		pane, err = m.suspender().NewDraft(ctx, "", id)
 	} else {
 		if m.shown == "" {
 			return errors.New("Open a work pane with Enter first.")
@@ -814,7 +849,12 @@ func (m *Model) openTicket(id string, comment bool) error {
 		return err
 	}
 	title := " " + titleText(strings.TrimPrefix(ShortID(id), "·")) + tt("fg=colour8", " › ") + "ticket "
-	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title}}
+	kind := tmux.KindReader
+	if comment {
+		kind = tmux.KindDraft
+	}
+	opts := []tmux.Option{{Flags: "-p", Target: pane, Name: titleOption, Value: title},
+		tmux.PaneOption(pane, tmux.KindOption, kind), tmux.PaneOption(pane, tmux.TicketOption, id)}
 	if park {
 		opts = append(opts, owner(pane, "split/"+id), tmux.Option{Flags: "-p", Target: pane, Name: "remain-on-exit", Value: "off"})
 	}
@@ -889,7 +929,7 @@ func (m *Model) alive(pane string) bool {
 
 // show swaps the row's pane into the work slot and focuses it: a live chat's
 // own pane, else the ticket's summary pane, which keeps focus here. A commit opens in Hunk, and a
-// stopped chat that can resume is resumed.
+// suspended chat, or a stopped one that can resume, is resumed.
 func (m *Model) show(r Row) tea.Cmd {
 	t := m.ticket(r.TicketID)
 	if t == nil {
@@ -913,7 +953,9 @@ func (m *Model) show(r Row) tea.Cmd {
 	}
 	if r.Kind == ChatRow {
 		if c := m.chat(t, r.ChatID); c != nil {
-			if m.alive(c.Pane) {
+			if m.chatSuspended(*c) {
+				return m.resumeChat(t.ID, c.ID)
+			} else if m.alive(c.Pane) {
 				m.showFocused(c.Pane)
 				return nil
 			} else if m.resumable(*c) {
@@ -943,7 +985,7 @@ func (m *Model) focus(pane string) {
 }
 
 func (m *Model) resumable(c state.Chat) bool {
-	return c.Linked || len(chat.ResumeCommand(c, m.deps.Cfg.Agent.Providers[c.Provider])) > 0
+	return chat.CanResume(c, m.deps.Cfg)
 }
 
 func (m *Model) summaryPane(id string) string {

@@ -108,13 +108,15 @@ is not running. With no file yet, it exits 1.
 `updated_at`, `server` (the tmux server), `counts` by group (`needs_you`,
 `working`, `waiting`, `waiting_feedback`, `done`), and `tickets`, each
 with `id`, `title`, `url`, `branch`, `group`, `stage`, `reason`, `since`,
-`dirty`, and `chats` (`id`, `provider`, `live`). Check `updated_at`
+`dirty`, and `chats` (`id`, `provider`, `live`, and `suspended` when the
+chat is suspended; it still counts as live). Check `updated_at`
 yourself to judge whether it is current.
 
 The `asanamux` session has the sidebar on the left and the work pane on
 the right. Every chat, Hunk window, and step runs in its own pane, parked
 in a hidden `asanamux-park` session; selecting a row swaps its pane into
-the work pane, so nothing restarts when you switch tickets.
+the work pane, so switching tickets keeps everything as you left it. Panes
+parked for long are [suspended](#suspended-panes) to free memory.
 
 asanamux styles its own session: each pane's top border names what it
 shows, such as `3141 Fix nav overflow › fix › claude working`, and the
@@ -131,7 +133,8 @@ welcomes you with a check of the tools asanamux runs.
 
 After `go install` or a config edit, press `R` to reload. The sidebar
 checks that the new binary loads your config, then restarts itself and the
-ticket summaries on it. Chats, steps, and Hunk windows keep running. When
+ticket summaries on it. Chats, steps, and Hunk windows keep running, and
+suspended panes stay suspended. When
 the check fails, the sidebar stays and shows the error.
 
 ### Inbox
@@ -204,6 +207,43 @@ before the restart and can resume, and asks whether to resume them:
 If no saved work pane is available, the sidebar shows the chat needing
 attention, then the newest live chat, or the ticket summary. Browsing
 keeps focus in the sidebar and never starts or resumes a chat.
+
+### Suspended panes
+
+A parked chat, ticket reader, or Hunk window still uses memory. asanamux
+looks at the parked panes once a minute and suspends some: it stops the
+program and leaves a small placeholder in the same tmux pane, so the
+ticket's splits and sizes stay as they were.
+
+- Panes of tickets in **Waiting** and **Waiting for feedback** are suspended
+  after a minute. Their merge, release, and feedback checks run in the
+  sidebar and go on as before.
+- Panes of **Done** tickets are suspended after `suspend.after`, or sooner,
+  oldest first, while more than `suspend.max_running` parked panes run.
+- Panes of **Needs you** and **Working** tickets are suspended only when
+  there are still too many after that.
+
+Select a ticket for half a second and its reader and Hunk window open again.
+A chat shows `claude suspended 3h ago · enter to resume`: press `enter` on
+its row, or in the pane, to resume it. Agent steps, drafts, and review notes
+sent to a suspended chat resume it first and wait until it is ready. A
+restore that fails says why in the pane; press `enter` there or come back to
+the ticket to try again. A draft for a ticket you are not on opens when you
+select that ticket.
+
+asanamux suspends a pane only when it can bring it back:
+
+- A chat needs a recorded session ID, a resume command, and an agent that
+  `agents.command` reports idle or completed, at an empty prompt.
+- A Hunk window needs to have no notes, since Hunk keeps them only in memory.
+- A reader needs to have no text box open. Draft editors that have opened are
+  never suspended, since unsaved text would be lost.
+- Steps and their output, splits you made, and panes on screen are never
+  suspended.
+
+Panes that must keep running can exceed `suspend.max_running`. Readers and
+Hunk windows open again at the top. A resumed chat has its conversation, but
+not background commands its agent had left running.
 
 | Key | Action |
 | --- | --- |
@@ -445,6 +485,8 @@ and feedback commands for the features you use.
 | `workspace.create` | create or find the ticket worktree and print its path last; gets `ASANAMUX_REPO` and `ASANAMUX_BRANCH` |
 | `workspace.remove` | remove a worktree (default `git -C {repo} worktree remove {path}`) |
 | `cleanup.interval`, `cleanup.merged_into` | how often to look for merged worktrees, and the ref they must be merged into |
+| `suspend.after` | how long a **Done** ticket's pane stays parked before it is [suspended](#suspended-panes); `"2h"` by default, `"0"` for no time limit |
+| `suspend.max_running` | how many parked panes may keep running, 8 by default; 0 for no limit. With both limits off, nothing is suspended |
 | `symbols` | `nerd` (needs a [Nerd Font](https://www.nerdfonts.com)), `unicode`, or `ascii` glyphs, as in asanamate; default `unicode` on a UTF-8 locale, else `ascii` |
 | `sidebar.width` | sidebar columns (default 36) |
 | `sidebar.focus_key` | tmux key that returns to the sidebar from any asanamux pane (default `M-s`; `""` binds none) |
