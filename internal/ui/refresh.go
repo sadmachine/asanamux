@@ -66,12 +66,7 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 	fail("tmux", err)
 	var rows []agentsrc.Row
 	if len(d.Cfg.Agents.Command) > 0 {
-		actx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		r, err := d.Run.Run(actx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Agents.Command, nil)})
-		cancel()
-		if err == nil && r.ExitCode == 0 {
-			rows = agentsrc.Parse(r.Stdout, d.Cfg.Agents.States)
-		}
+		rows, _ = agentsrc.List(ctx, d.Run, d.Cfg.Agents.Command, d.Cfg.Agents.States)
 	}
 	sessions := map[string]state.Chat{}
 	var refs []prs.TicketRef
