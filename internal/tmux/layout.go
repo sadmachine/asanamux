@@ -34,6 +34,8 @@ func (c Client) SaveLayout(ctx context.Context, side, work, ticket string) error
 
 // RestoreLayout applies the saved geometry only when the same panes returned.
 // select-layout assigns cells by pane order, ignoring the IDs in the layout.
+// Since tmux 3.8 it also activates the pane that was active when the layout
+// was saved, so the sidebar takes the focus afterwards.
 func (c Client) RestoreLayout(ctx context.Context, side, work, ticket string) error {
 	saved, have, err := c.layoutAndPanes(ctx, side, "show-options", "-pqv", "-t", side, layoutOption+ticket)
 	if err != nil {
@@ -63,7 +65,7 @@ func (c Client) RestoreLayout(ctx context.Context, side, work, ticket string) er
 			have[i], have[i+j] = have[i+j], have[i]
 		}
 	}
-	args = append(args, "select-layout", "-t", side, layout)
+	args = append(args, "select-layout", "-t", side, layout, ";", "select-pane", "-t", side)
 	_, err = c.tmux(ctx, nil, args...)
 	return err
 }

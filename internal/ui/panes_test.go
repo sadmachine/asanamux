@@ -85,7 +85,12 @@ func TestIntegrationTicketPanes(t *testing.T) {
 	if got := geometry(); got != original {
 		t.Fatalf("replacement pane geometry:\n%s want:\n%s", got, original)
 	}
-
+	// tmux 3.8 saves the active pane with the layout.
+	if err := c.Focus(ctx, work); err != nil {
+		t.Fatal(err)
+	}
+	check("73", other, false)
+	check("42", work, true)
 }
 
 func TestLateStepStaysWithTicket(t *testing.T) {
