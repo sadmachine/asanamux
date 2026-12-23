@@ -206,3 +206,15 @@ func TestMessage(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestParkSplitArgv(t *testing.T) {
+	f := &cmdrun.Fake{}
+	if err := (Client{Run: f}).ParkSplit(context.Background(), "%1", "%3", "split/42"); err != nil {
+		t.Fatal(err)
+	}
+	want := "tmux set-option -p -t %3 @asanamux-owner split/42 ; set-option -p -t %3 @asanamux-parked NOW" +
+		" ; if-shell -F -t %3 #{pane_active} select-pane -t %1 ; break-pane -d -s %3 -t =asanamux-park:"
+	if got := f.Recorded(); len(got) != 1 || unstamped(argv(got[0])) != want {
+		t.Fatalf("got %v, want %q", got, want)
+	}
+}

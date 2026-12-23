@@ -356,9 +356,13 @@ func (c Client) Attach(ctx context.Context, name string) error {
 const OwnerOption = "@asanamux-owner"
 
 // ParkSplit moves a split into its own window alongside parked work panes.
-func (c Client) ParkSplit(ctx context.Context, pane, owner string) error {
+// An active split hands the focus to side first: tmux sends no focus-out to
+// an active pane that break-pane -d moves away, and its program would go on
+// as if it were in use.
+func (c Client) ParkSplit(ctx context.Context, side, pane, owner string) error {
 	_, err := c.tmux(ctx, nil, "set-option", "-p", "-t", pane, OwnerOption, owner,
 		";", "set-option", "-p", "-t", pane, ParkedOption, unix(time.Now()),
+		";", "if-shell", "-F", "-t", pane, "#{pane_active}", commandString([][]string{{"select-pane", "-t", side}}),
 		";", "break-pane", "-d", "-s", pane, "-t", "="+Park+":")
 	return err
 }

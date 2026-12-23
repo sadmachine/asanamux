@@ -34,6 +34,18 @@ Existing users can keep their config, state, and asanamate actions.
 For a new setup, copy [examples/config.toml](examples/config.toml) to
 `~/.config/asanamux/config.toml` and adjust it.
 
+### Focus events
+
+Some programs, such as asanamate's reader, pause background work while
+their pane is not focused. tmux tells them only with this option, which is
+off by default. asanamux does not change it:
+
+```tmux
+set -g focus-events on
+```
+
+Restart a program after turning this on if it was already running.
+
 ### Optional tmux binding
 
 Add these lines before the [TPM](https://github.com/tmux-plugins/tpm)

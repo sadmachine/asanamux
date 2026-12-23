@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -135,5 +136,72 @@ func TestIntegrationPreview(t *testing.T) {
 	out, err := c.tmux(ctx, nil, "capture-pane", "-p", "-t", id)
 	if err != nil || out != "  first\n\n  last\n" {
 		t.Fatalf("got %q, %v", out, err)
+	}
+}
+
+// attach shows c's main session in a client running on a second private
+// server: tmux sends focus events only to the panes of an attached client.
+func attach(t *testing.T, c Client) {
+	t.Helper()
+	outer := testServer(t)
+	if _, err := outer.NewSession(t.Context(), "outer", "", []string{"env", "-u", "TMUX", "tmux", "-L", c.Socket, "attach", "-t", Main}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "client", func() bool {
+		out, _ := c.tmux(t.Context(), nil, "list-clients")
+		return out != ""
+	})
+}
+
+func TestIntegrationParkSplitFocus(t *testing.T) {
+	const in, out = "\x1b[I", "\x1b[O"
+	for name, active := range map[string]bool{"active": true, "inactive": false} {
+		t.Run(name, func(t *testing.T) {
+			c, ctx := testServer(t), t.Context()
+			must := func(pane string, err error) string {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return pane
+			}
+			idle := PaneSpec{Argv: []string{"sleep", "600"}}
+			side := must(c.NewSession(ctx, Main, "", idle.Argv))
+			must(c.tmux(ctx, nil, "set-option", "-g", "focus-events", "on"))
+			must(c.NewParkedPane(ctx, idle))
+			attach(t, c)
+			work := must(c.Split(ctx, side, 20, idle))
+			log := filepath.Join(t.TempDir(), "input")
+			split := must(c.Split(ctx, work, 0, PaneSpec{Argv: []string{"sh", "-c", `stty raw -echo; printf '\033[?1004hready'; exec cat >"$1"`, "sh", log}}))
+			events := func() string { b, _ := os.ReadFile(log); return string(b) }
+			waitFor(t, "program", func() bool {
+				return strings.Contains(must(c.tmux(ctx, nil, "capture-pane", "-p", "-t", split)), "ready")
+			})
+			focus := func(pane, last string) {
+				t.Helper()
+				must("", c.Focus(ctx, pane))
+				waitFor(t, "focus event", func() bool { return strings.HasSuffix(events(), last) })
+			}
+			focus(work, out)
+			focus(split, in)
+			stays := side
+			if !active {
+				focus(work, out)
+				stays = work
+			}
+			must("", c.ParkSplit(ctx, side, split, "split/42"))
+			waitFor(t, "focus-out", func() bool { return strings.HasSuffix(events(), out) })
+			if got := c.display(t, split, "#{session_name} #{"+OwnerOption+"}"); got != Park+" split/42" {
+				t.Fatalf("parked in %q", got)
+			}
+			if c.display(t, stays, "#{pane_active}") != "1" {
+				t.Fatalf("%s is not the active pane", stays)
+			}
+			must("", c.Join(ctx, split, work, 2))
+			if c.display(t, stays, "#{pane_active}") != "1" || !strings.HasSuffix(events(), out) {
+				t.Fatal("joining back took the focus")
+			}
+			focus(split, in)
+		})
 	}
 }
