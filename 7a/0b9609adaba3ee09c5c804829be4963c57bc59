@@ -1,0 +1,29 @@
+README.md
+  s_ea04ef3fc64558::t_c8b68f0d9d8063 37-48
+internal/tmux/tmux.go
+  s_ea04ef3fc64558::t_b7e9fdf272fa49 359-362,365
+internal/tmux/tmux_integration_test.go
+  s_ea04ef3fc64558::t_7eccf849e6b3a6 8,141-207
+internal/tmux/tmux_test.go
+  s_ea04ef3fc64558::t_ace26c35db91d4 209-220
+internal/ui/panes.go
+  s_ea04ef3fc64558::t_b640c5bbd4337e 125
+internal/ui/panes_test.go
+  s_ea04ef3fc64558::t_a4b50fea6068da 77-80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "7a0b9609adaba3ee09c5c804829be4963c57bc59",
+  "prompts": {},
+  "sessions": {
+    "s_ea04ef3fc64558": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ae78cb4-3147-4175-9c43-00ac9b535d59",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
