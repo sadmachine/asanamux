@@ -1,0 +1,21 @@
+internal/tmux/layout.go
+  s_ea04ef3fc64558::t_79e62f82692f83 37-38,68
+internal/ui/panes_test.go
+  s_ea04ef3fc64558::t_20fc49cf0c18d6 88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "01bed6b2871b4801c1390e4ef771cce6f6073333",
+  "prompts": {},
+  "sessions": {
+    "s_ea04ef3fc64558": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "6ae78cb4-3147-4175-9c43-00ac9b535d59",
+        "model": "unknown"
+      },
+      "human_author": "Austin Fishbaugh <austinfishbaugh@imarc.com>"
+    }
+  }
+}
