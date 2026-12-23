@@ -6,6 +6,7 @@ package workflow
 import (
 	"fmt"
 	"path"
+	"time"
 
 	"github.com/sadmachine/asanamux/internal/agentsrc"
 	"github.com/sadmachine/asanamux/internal/config"
@@ -262,6 +263,17 @@ func Labels(p config.Profile, repos []gitfacts.Repo) []string {
 		}
 	}
 	return out
+}
+
+// Age is a duration as minutes, hours, or days.
+func Age(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return fmt.Sprintf("%dm", int(d.Minutes()))
+	case d < 48*time.Hour:
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return fmt.Sprintf("%dd", int(d.Hours()/24))
 }
 
 // Count is n and noun, plural unless n is 1, such as "2 new commits".

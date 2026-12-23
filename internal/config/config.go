@@ -54,6 +54,12 @@ type Config struct {
 		Interval   Duration `toml:"interval"`
 		MergedInto string   `toml:"merged_into"`
 	} `toml:"cleanup"`
+	Suspend struct {
+		// After is how long a pane stays parked before it is suspended, and
+		// MaxRunning how many parked panes keep running; 0 disables each.
+		After      Duration `toml:"after"`
+		MaxRunning int      `toml:"max_running"`
+	} `toml:"suspend"`
 	Sidebar struct {
 		Width int `toml:"width"`
 		// FocusKey is the tmux key that moves focus back to the sidebar from
@@ -187,6 +193,8 @@ func Default() Config {
 	c.Workspace.Remove = []string{"git", "-C", "{repo}", "worktree", "remove", "{path}"}
 	c.Cleanup.Interval = Duration{time.Hour}
 	c.Cleanup.MergedInto = "origin/HEAD"
+	c.Suspend.After = Duration{2 * time.Hour}
+	c.Suspend.MaxRunning = 8
 	c.Sidebar.Width = 36
 	c.Sidebar.FocusKey = "M-s"
 	c.Profiles = []Profile{defaultProfile()}
@@ -314,6 +322,12 @@ func (c Config) validate() error {
 	}
 	if c.Cleanup.Interval.Duration <= 0 {
 		return errors.New("cleanup.interval: want a positive duration")
+	}
+	if c.Suspend.After.Duration < 0 {
+		return errors.New("suspend.after: want a duration such as \"2h\", or \"0\" for no limit")
+	}
+	if c.Suspend.MaxRunning < 0 {
+		return errors.New("suspend.max_running: want 0 (no limit) or more")
 	}
 	names := make([]string, 0, len(c.Agent.Providers))
 	for n := range c.Agent.Providers {

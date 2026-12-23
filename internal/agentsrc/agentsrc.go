@@ -3,8 +3,12 @@
 package agentsrc
 
 import (
+	"context"
+	"fmt"
 	"strings"
+	"time"
 
+	"github.com/sadmachine/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamux/internal/state"
 )
 
@@ -20,7 +24,27 @@ const (
 // Row is one running agent.
 type Row struct {
 	Path, Status, State, Target, Title, Branch, Repo, TaskID, Provider, SessionID string
+	// Last marks the state a chat had when it was suspended; the source does
+	// not report it now.
+	Last bool
 }
+
+// List runs the agents command and parses its rows.
+func List(ctx context.Context, run cmdrun.Runner, command []string, states map[string][]string) ([]Row, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	r, err := run.Run(ctx, cmdrun.Cmd{Argv: cmdrun.Expand(command, nil)})
+	if err != nil {
+		return nil, err
+	}
+	if r.ExitCode != 0 {
+		return nil, fmt.Errorf("%s: exit %d", command[0], r.ExitCode)
+	}
+	return Parse(r.Stdout, states), nil
+}
+
+// AtRest reports an agent that finished its work and waits for input.
+func (r Row) AtRest() bool { return r.State == Idle || r.State == Completed }
 
 // Parse reads agent lines. A status equal to a state name (any case) maps to
 // it, states maps more statuses to each state, and anything else is unknown.

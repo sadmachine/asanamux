@@ -364,8 +364,16 @@ func (m *Model) startChat(r chat.StartRequest) tea.Cmd {
 	}
 }
 
+// resumeChat resumes a stopped chat in a new pane, or a suspended one in the
+// pane it has.
 func (m *Model) resumeChat(ticketID, chatID string) tea.Cmd {
 	m.status = "resuming chat…"
+	if t := m.ticket(ticketID); t != nil {
+		if c := m.chat(t, chatID); c != nil && m.chatSuspended(*c) {
+			sleeping, s := *c, m.suspender()
+			return func() tea.Msg { return chatStartedMsg{ticketID, sleeping, s.Restore(bgctx(), sleeping.Pane)} }
+		}
+	}
 	s := m.starter()
 	return func() tea.Msg {
 		c, err := s.Resume(bgctx(), ticketID, chatID)
@@ -376,10 +384,10 @@ func (m *Model) resumeChat(ticketID, chatID string) tea.Cmd {
 // chatStarted shows a new or resumed chat once its pane exists.
 func (m *Model) chatStarted(msg chatStartedMsg) tea.Cmd {
 	if m.fail(msg.err) {
-		return nil
+		return m.refresh()
 	}
 	m.status = ""
 	m.panes[msg.chat.Pane] = paneAlive
 	m.startedPane(msg.ticketID, msg.chat.Pane)
-	return m.refresh()
+	return tea.Batch(m.refresh(), m.checkRestore())
 }

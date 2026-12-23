@@ -101,3 +101,27 @@ func TestReloadTargetsPane(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestDisposable(t *testing.T) {
+	const list = `{"sessions":[{"sessionId":"s4","review":{"revision":"abc"},"terminal":{"locations":[{"source":"tmux","paneId":"%4"}]}}]}`
+	for name, tc := range map[string]struct {
+		pane, sha, comments string
+		want                bool
+	}{
+		"no notes":       {"%4", "abc", `{"comments":[]}`, true},
+		"a note":         {"%4", "abc", `{"comments":[{"noteId":"user:1"}]}`, false},
+		"unknown reply":  {"%4", "abc", `{}`, false},
+		"another commit": {"%4", "def", `{"comments":[]}`, false},
+		"another pane":   {"%5", "abc", `{"comments":[]}`, false},
+	} {
+		run := &cmdrun.Fake{Reply: func(c cmdrun.Cmd) (cmdrun.Result, error) {
+			if c.Argv[2] == "list" {
+				return cmdrun.Result{Stdout: list}, nil
+			}
+			return cmdrun.Result{Stdout: tc.comments}, nil
+		}}
+		if got, err := (Hunk{Run: run}).Disposable(t.Context(), tc.pane, tc.sha); got != tc.want || err != nil {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+}

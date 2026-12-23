@@ -397,7 +397,7 @@ func (s *Summary) welcome(w int) string {
 	m := s.m
 	b := strings.Builder{}
 	b.WriteString(bold.Render("Welcome to asanamux") + "\n")
-	b.WriteString(muted.Width(min(w, 90)).Render("Tickets you hand over run through chats, review, and the rest of their workflow here. Every chat and Hunk window keeps running while you switch between them.") + "\n\n")
+	b.WriteString(muted.Width(min(w, 90)).Render("Tickets you hand over run through chats, review, and the rest of their workflow here. Every chat and Hunk window stays as you left it while you switch between them.") + "\n\n")
 	check := []string{"Setup check"}
 	if s.checks == nil {
 		check = append(check, muted.Render("checking…"))

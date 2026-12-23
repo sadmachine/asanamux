@@ -28,6 +28,7 @@ func (m *Model) findWork() {
 			if info.Summary {
 				m.summary[m.active] = pane
 			}
+			m.recallHunk(m.active, pane)
 		case m.shown == "" && info.Owner == "":
 			m.shown = pane
 		}
@@ -59,7 +60,8 @@ func (m *Model) rememberWork(id, pane string) {
 }
 
 // ticketWork prefers the last displayed pane. On first visit, show a live
-// chat or a summary. Browsing never starts or resumes a chat.
+// chat or a summary. Browsing never starts or resumes a chat: a suspended
+// one shows its placeholder.
 func (m *Model) ticketWork(id string) string {
 	if t := m.ticket(id); t != nil {
 		for pane, info := range m.panes {
@@ -146,6 +148,8 @@ func (m *Model) switchTicket(id string) {
 		m.previous = m.active
 	}
 	m.active = id
+	m.visit++
+	m.recallHunk(id, target)
 	m.restoreSplits(id)
 }
 

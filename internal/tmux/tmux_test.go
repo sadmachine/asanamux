@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -10,12 +11,17 @@ import (
 
 func argv(c cmdrun.Cmd) string { return strings.Join(c.Argv, " ") }
 
+var stamp = regexp.MustCompile(`(@asanamux-parked) \d+`)
+
+// unstamped hides the time a pane was parked.
+func unstamped(s string) string { return stamp.ReplaceAllString(s, "$1 NOW") }
+
 func TestSwapArgv(t *testing.T) {
 	f := &cmdrun.Fake{}
 	if err := (Client{Run: f}).Swap(context.Background(), "%1", "%7"); err != nil {
 		t.Fatal(err)
 	}
-	if got := argv(f.Recorded()[0]); got != "tmux swap-pane -d -s %7 -t %1" {
+	if got := unstamped(argv(f.Recorded()[0])); got != "tmux swap-pane -d -s %7 -t %1 ; set-option -p -t %1 @asanamux-parked NOW" {
 		t.Fatalf("got %q", got)
 	}
 }
@@ -42,7 +48,7 @@ func TestPasteUsesStdin(t *testing.T) {
 	if argv(calls[0]) != "tmux load-buffer -b asanamux-%2 -" || cmdrun.StdinText(calls[0]) != "hello $(x)" {
 		t.Fatalf("load: %q %q", argv(calls[0]), cmdrun.StdinText(calls[0]))
 	}
-	if argv(calls[1]) != "tmux paste-buffer -p -d -b asanamux-%2 -t %2" || argv(calls[2]) != "tmux send-keys -t %2 Enter" {
+	if !strings.HasSuffix(unstamped(argv(calls[1])), ",1} set-option -p -t %2 @asanamux-parked NOW ; paste-buffer -p -d -b asanamux-%2 -t %2 display-message -p skipped") || argv(calls[2]) != "tmux send-keys -t %2 Enter" {
 		t.Fatalf("paste: %q / %q", argv(calls[1]), argv(calls[2]))
 	}
 }
@@ -121,12 +127,12 @@ func TestNewParkedPaneArgv(t *testing.T) {
 	}
 	var got []string
 	for _, c := range f.Recorded() {
-		got = append(got, argv(c))
+		got = append(got, unstamped(argv(c)))
 	}
 	want := []string{
 		"tmux has-session -t =asanamux-park",
 		"tmux new-window -d -P -F #{pane_id} -t =asanamux-park: " + holdArgv,
-		"tmux set-option -p -t %8 remain-on-exit on",
+		"tmux set-option -p -t %8 remain-on-exit on ; set-option -p -t %8 @asanamux-parked NOW",
 		"tmux respawn-pane -k -t %8 -c /w -e A=1 -e B=2 claude hi there",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

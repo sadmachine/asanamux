@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/sadmachine/asanamux/internal/cmdrun"
 	"github.com/sadmachine/asanamux/internal/gitfacts"
 	"github.com/sadmachine/asanamux/internal/state"
@@ -136,7 +138,11 @@ func TestNotePastesIntoFixChat(t *testing.T) {
 	press(m, "enter")
 	press(m, "N")
 	typeText(m, "fix this")
-	press(m, "enter")
+	_, cmd := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	if cmd == nil {
+		t.Fatalf("no paste: %q", m.status)
+	}
+	m.Update(cmd())
 	var load cmdrun.Cmd
 	for _, c := range run.Recorded() {
 		if len(c.Argv) > 1 && c.Argv[1] == "load-buffer" {
@@ -146,7 +152,7 @@ func TestNotePastesIntoFixChat(t *testing.T) {
 	if got := cmdrun.StdinText(load); got != "Review: . f8fe5fd f.txt:1 — fix this" {
 		t.Fatalf("pasted %q", got)
 	}
-	if len(ft.called("tmux paste-buffer -p -d -b asanamux-%9 -t %9")) != 1 || len(ft.called("tmux send-keys")) != 0 {
+	if got := ft.pastes(); len(got) != 1 || !strings.Contains(got[0], "-t %9 ") || len(ft.called("tmux send-keys")) != 0 {
 		t.Fatalf("%v", ft.calls)
 	}
 }

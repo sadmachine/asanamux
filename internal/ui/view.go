@@ -553,6 +553,9 @@ func (m *Model) chatStatus(c state.Chat) (marker, text string, style func(...str
 		}
 		return m.sym.states["stopped"], "ended", muted.Render
 	}
+	if info := m.panes[c.Pane]; info.Suspended() {
+		return m.sym.states["stopped"], "suspended " + Age(m.deps.Now().Sub(info.SuspendedAt)), muted.Render
+	}
 	switch s := m.agents[c.ID].State; s {
 	case agentsrc.Working:
 		return m.sym.spinner(m.spin), s, working.Render
@@ -613,15 +616,7 @@ func repoName(t *state.Ticket, rel string) string {
 func chatName(c state.Chat) string { return cmp.Or(c.Provider, c.Kind) }
 
 // Age is a duration as minutes, hours, or days.
-func Age(d time.Duration) string {
-	switch {
-	case d < time.Hour:
-		return fmt.Sprintf("%dm", int(d.Minutes()))
-	case d < 48*time.Hour:
-		return fmt.Sprintf("%dh", int(d.Hours()))
-	}
-	return fmt.Sprintf("%dd", int(d.Hours()/24))
-}
+func Age(d time.Duration) string { return workflow.Age(d) }
 
 // ShortID keeps the last four characters of a long ticket ID, such as a
 // 16-digit Asana GID, whose leading digits every ticket shares.

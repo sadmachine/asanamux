@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -66,12 +67,7 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 	fail("tmux", err)
 	var rows []agentsrc.Row
 	if len(d.Cfg.Agents.Command) > 0 {
-		actx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		r, err := d.Run.Run(actx, cmdrun.Cmd{Argv: cmdrun.Expand(d.Cfg.Agents.Command, nil)})
-		cancel()
-		if err == nil && r.ExitCode == 0 {
-			rows = agentsrc.Parse(r.Stdout, d.Cfg.Agents.States)
-		}
+		rows, _ = agentsrc.List(ctx, d.Run, d.Cfg.Agents.Command, d.Cfg.Agents.States)
 	}
 	sessions := map[string]state.Chat{}
 	var refs []prs.TicketRef
@@ -80,9 +76,21 @@ func (d Deps) read(ctx context.Context, slow bool, prevPRs []prs.PR, only string
 		if t.Archived || only != "" && t.ID != only {
 			continue
 		}
-		for id, row := range agentsrc.Match(t.Chats, rows) {
-			msg.agents[id] = row
+		var running []state.Chat
+		for _, c := range t.Chats {
+			info := msg.panes[c.Pane]
+			if c.Pane != "" && !info.Dead && !info.SuspendedAt.IsZero() {
+				// The agent is gone or not back yet: its ticket stays where
+				// the last state put it.
+				msg.agents[c.ID] = agentsrc.Row{Path: c.Dir, Status: info.AgentState, State: info.AgentState, Target: c.Pane,
+					Provider: c.Provider, SessionID: c.SessionID, Last: true}
+			}
+			// Another agent in the same directory must not pass for this one.
+			if !info.Suspended() {
+				running = append(running, c)
+			}
 		}
+		maps.Copy(msg.agents, agentsrc.Match(running, rows))
 		for _, c := range t.Chats {
 			row := msg.agents[c.ID]
 			pane, live := msg.panes[c.Pane]

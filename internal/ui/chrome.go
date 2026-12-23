@@ -227,7 +227,7 @@ func (m *Model) hints() [][2]string {
 		add("note", "note")
 	case r.Kind == ChatRow:
 		t := m.ticket(r.TicketID)
-		if c := m.chat(t, r.ChatID); c != nil && !m.alive(c.Pane) && m.resumable(*c) {
+		if c := m.chat(t, r.ChatID); c != nil && (m.chatSuspended(*c) || !m.alive(c.Pane) && m.resumable(*c)) {
 			add("show", "resume")
 		} else {
 			add("show", "focus chat")
@@ -240,12 +240,15 @@ func (m *Model) hints() [][2]string {
 		add("mark", "mark")
 		add("chat", "new chat")
 	default:
-		if t := m.ticket(r.TicketID); t != nil && m.attention(t).chat != "" {
+		t := m.ticket(r.TicketID)
+		if c := m.chat(t, m.attention(t).chat); c != nil && m.chatSuspended(*c) {
+			add("show", "resume chat")
+		} else if c != nil {
 			add("show", "focus chat")
 		} else {
 			add("show", "summary")
 		}
-		if f := m.ticket(r.TicketID).Feedback; f != nil {
+		if f := t.Feedback; f != nil {
 			if f.Reply == "" {
 				add("feedback", "cancel wait")
 			} else {
