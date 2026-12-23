@@ -24,6 +24,12 @@ type cleanupDoneMsg struct {
 	err     error
 }
 
+// panesClosedMsg reports the unused panes closed in the background.
+type panesClosedMsg struct {
+	count int
+	err   error
+}
+
 type archivedMsg struct {
 	id, reason string
 	removed    bool
@@ -32,6 +38,15 @@ type archivedMsg struct {
 
 func (m *Model) cleaner() cleanup.Cleaner {
 	return cleanup.Cleaner{Cfg: m.deps.Cfg, Git: m.deps.Git, Run: m.deps.Run, Store: m.deps.Store, Tmux: m.deps.Tmux}
+}
+
+// closePanes closes parked panes left by archived tickets and the like.
+func (m *Model) closePanes() tea.Cmd {
+	c := m.cleaner()
+	return func() tea.Msg {
+		n, err := c.ClosePanes(context.Background())
+		return panesClosedMsg{n, err}
+	}
 }
 
 // findCleanup looks for removable worktrees in the background.
@@ -91,7 +106,8 @@ func (m *Model) archived(msg archivedMsg) tea.Cmd {
 		t.Archived = true
 	}
 	m.rebuild()
-	return m.refresh()
+	// Runs after the sidebar has moved on and parked what was on screen.
+	return tea.Batch(m.refresh(), m.closePanes())
 }
 
 // dropPanes closes the summary and Hunk panes the sidebar opened for a
@@ -249,6 +265,7 @@ func (d *archiveDialog) render(width, height int, sym symbolSet) string {
 	if len(closes) > 0 {
 		b.WriteString(warn.Render("Closes "+strings.Join(closes, " and ")+".") + "\n")
 	}
+	b.WriteString("Closes its reader, Hunk window, and splits.\n")
 	if d.worktree {
 		b.WriteString("Removes the worktree when clean and merged.\n")
 	}

@@ -280,7 +280,7 @@ not background commands its agent had left running.
 | `a` | acknowledge a reply, moving the ticket out of **Needs you**; running or marking a step also acknowledges it |
 | `d` | dismiss the ticket's draft badge |
 | `K` | look for merged worktrees to remove now |
-| `A` | archive the ticket after you confirm; closes its chats and steps and removes its worktree when clean and merged |
+| `A` | archive the ticket after you confirm; closes all its panes (chats, steps, reader, Hunk, and splits) and removes its worktree when clean and merged |
 | `R` | reload: restart the sidebar on the installed `asanamux` and config; chats, steps, and Hunk keep running |
 | `:` | open the command palette: type part of an action's name or description, choose it with `↑`/`↓`, and press `enter` to run it; actions that do not work on the selected row are dimmed |
 | `?` | list every key by group, dimming those that do not work on the selected row, with a legend of the sidebar's glyphs |
@@ -469,6 +469,11 @@ request also counts for squash merges unless a `check` depends on that MR.
 In that case cleanup requires confirmed closure, completed or skipped
 checks, and Git ancestry. A fresh worktree without commits is never
 offered. Cleanup never deletes branches.
+
+Archiving a ticket, or removing its worktree this way, closes all its
+panes. Once a minute asanamux also closes parked panes nothing will show
+again: any left from archived tickets, Hunk windows on a repo that no longer
+exists unless they hold notes, and exited panes no open ticket uses.
 
 ## Config
 

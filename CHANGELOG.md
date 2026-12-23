@@ -110,6 +110,10 @@ The shortcut requires `asanamate` on your `PATH`.
 
 ### Changed
 
+**Archiving a ticket closes all its panes.** Its reader, Hunk window, and
+splits now close along with its chats and steps. asanamux also closes parked
+panes left over from tickets archived earlier.
+
 **Acknowledge a reply with `a` in asanamux.** `w` now only starts or
 cancels a feedback wait. On a ticket with a reply it points you to `a`
 instead of clearing the reply.

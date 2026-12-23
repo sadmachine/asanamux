@@ -187,8 +187,9 @@ func (c Cleaner) Archive(ctx context.Context, ticketID string, merged []prs.PR) 
 	return false, "", c.archive(ctx, ticketID, false)
 }
 
-// archive hides the ticket and closes its chat and step panes, so they do
-// not linger in the park session.
+// archive hides the ticket and closes its panes, so they do not linger in the
+// park session. Chats and steps close even on screen; other panes on screen
+// are left for ClosePanes to close once they are parked.
 func (c Cleaner) archive(ctx context.Context, id string, removed bool) error {
 	var panes []string
 	_, err := c.Store.Update(func(s *state.State) error {
@@ -217,5 +218,7 @@ func (c Cleaner) archive(ctx context.Context, id string, removed bool) error {
 			_ = c.Tmux.Kill(ctx, p)
 		}
 	}
+	// The ticket is archived either way, and the sidebar tries again later.
+	_, _ = c.ClosePanes(ctx)
 	return nil
 }
