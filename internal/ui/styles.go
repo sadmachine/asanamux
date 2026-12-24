@@ -23,10 +23,11 @@ var (
 	chip = lipgloss.NewStyle().Foreground(lipgloss.Color("0")).Background(lipgloss.Color("8")).Bold(true)
 )
 
-// Selection backgrounds: a dark grey on dark terminals, a light one on light.
+// Selection backgrounds: a grey far enough from the usual dark or light
+// terminal background to stand out, with faint text still readable on it.
 const (
-	selDark  = "\x1b[48;5;236m"
-	selLight = "\x1b[48;5;254m"
+	selDark  = "\x1b[48;5;239m"
+	selLight = "\x1b[48;5;252m"
 )
 
 // onBackground lays the SGR background bg under an already styled line,
